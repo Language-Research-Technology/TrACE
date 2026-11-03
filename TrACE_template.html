@@ -620,16 +620,18 @@
             animation: theme-section-flash 2s ease-out;
         }
 
-        /* -- Theme timeline under the audio player -- */
+        /* -- Theme timeline in the seek bar -- */
 
         /* Overview of theme sections along the recording: a grey track with
-        a colored segment per section, and a playhead for the current
-        position */
+        a colored segment per section, under the seek bar of the player. It
+        is inset by half the width of the seek bar's thumb, which can't go
+        further than its own centre */
         #themeTimeline {
-            position: relative;
+            position: absolute;
+            left: 2px;
+            right: 2px;
+            top: 4px;
             height: 10px;
-            /* Pulled up towards the audio player, which has a bottom margin */
-            margin: -0.5em 12px 0.75em;
             border-radius: 5px;
             background: #e9ecef;
             overflow: hidden;
@@ -641,21 +643,6 @@
             bottom: 0;
             min-width: 2px; /* Keep very short sections visible */
             background: var(--tag-color);
-            cursor: pointer;
-        }
-
-        .theme-timeline-segment:hover {
-            filter: brightness(0.85);
-        }
-
-        #themeTimelinePlayhead {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            width: 2px;
-            background: #333;
-            pointer-events: none; /* Clicks go to the segment underneath */
-            z-index: 1;
         }
 
         /* -- Theme controls above the transcript -- */
@@ -669,7 +656,6 @@
 
         /* Needed because the rules above and below set display, which would
         otherwise override the `hidden` attribute */
-        #themeTimeline[hidden],
         #themeControls[hidden],
         #themeNav[hidden] {
             display: none;
@@ -818,13 +804,128 @@
             flex-direction: column;
         }
 
-        /* Audio player spans full width */
+        /* The audio element itself is not shown -- its controls are provided
+        by #player */
         #audio {
-            display: block;
-            width: 100%;
-            margin: 0 0 1em 0;
+            display: none;
+        }
+
+        /* Player controls: play/pause button, time, and a seek bar which also
+        shows theme sections (see #themeTimeline) */
+        #player {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 0.75em;
+            padding: 6px 14px 6px 6px;
             border: 1px solid var(--primary-color);
             border-radius: 40px;
+        }
+
+        #playPauseBtn {
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            border: none;
+            border-radius: 50%;
+            background: var(--primary-color);
+        }
+
+        #playPauseBtn:disabled {
+            background: #ccc;
+        }
+
+        /* Play icon: a triangle drawn with borders */
+        #playPauseBtn::before {
+            content: '';
+            margin-left: 3px; /* Optical centring of the triangle */
+            border-left: 10px solid white;
+            border-top: 6px solid transparent;
+            border-bottom: 6px solid transparent;
+        }
+
+        /* Pause icon: two bars */
+        #playPauseBtn.playing::before {
+            margin-left: 0;
+            width: 10px;
+            height: 12px;
+            border: none;
+            border-left: 3px solid white;
+            border-right: 3px solid white;
+        }
+
+        #playerTime {
+            font-size: small;
+            /* Digits of equal width, so that the controls don't shift during
+            playback */
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            color: #333;
+        }
+
+        #playerTrack {
+            position: relative;
+            flex: 1;
+            height: 18px;
+        }
+
+        /* Seek bar: a range input with a transparent track over the theme
+        timeline, and a thin dark thumb as the playhead. The thumb needs
+        separate rules for Chrome/Edge/Safari (-webkit-) and Firefox (-moz-) */
+        #seekBar {
+            -webkit-appearance: none;
+            appearance: none;
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        #seekBar:disabled {
+            cursor: default;
+        }
+
+        #seekBar::-webkit-slider-runnable-track {
+            height: 100%;
+            background: transparent;
+        }
+
+        #seekBar::-moz-range-track {
+            height: 100%;
+            background: transparent;
+        }
+
+        #seekBar::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 4px;
+            height: 18px;
+            border-radius: 2px;
+            background: #333;
+            box-shadow: 0 0 0 1px white; /* Visible on dark theme colors too */
+        }
+
+        #seekBar::-moz-range-thumb {
+            width: 4px;
+            height: 18px;
+            border: none;
+            border-radius: 2px;
+            background: #333;
+            box-shadow: 0 0 0 1px white;
+        }
+
+        #seekBar:disabled::-webkit-slider-thumb {
+            visibility: hidden;
+        }
+
+        #seekBar:disabled::-moz-range-thumb {
+            visibility: hidden;
         }
 
         .audio-wrapper {
@@ -1294,11 +1395,19 @@
     <div id="right">
         <div id="rightHeader">
             <div id="audioBox">
-                <audio id="audio" controls></audio>
-            </div>
-            <!-- Theme sections along the recording -->
-            <div id="themeTimeline" hidden>
-                <div id="themeTimelinePlayhead"></div>
+                <!-- The audio element has no controls of its own -- they are
+                provided by #player -->
+                <audio id="audio" preload="metadata"></audio>
+                <div id="player">
+                    <button type="button" id="playPauseBtn" aria-label="Play" disabled></button>
+                    <span id="playerTime">0:00 / 0:00</span>
+                    <div id="playerTrack">
+                        <!-- Theme sections along the recording, under the seek bar -->
+                        <div id="themeTimeline"></div>
+                        <input type="range" id="seekBar" min="0" max="0" step="1" value="0"
+                               aria-label="Seek" disabled>
+                    </div>
+                </div>
             </div>
             <div id="themeControls" class="collapsed" hidden>
                 <span id="themeControlsHeading"></span>
@@ -2509,6 +2618,16 @@
     }
 
     /**
+     * Returns the end of a section
+     *
+     * @param {Object} section - section from findThemeSections()
+     * @returns {Number} End timestamp in milliseconds
+     */
+    function themeSectionEnd(section) {
+        return parseInt(section.buttons.at(-1).dataset.end);
+    }
+
+    /**
      * Returns the sections of a theme in the current recording
      *
      * @param {String} theme - theme
@@ -2617,59 +2736,95 @@
         });
 
         updateThemeNav();
-        updateThemeTimelinePlayhead();
+        updatePlayer();
     }
 
     // --- Theme timeline ---
 
     /**
-     * Returns the length of the current recording: the audio duration if the
-     * audio is loaded, otherwise the end of the last annotation
-     *
-     * @returns {Number} Length in milliseconds
-     */
-    function getRecordingLength() {
-        if (Number.isFinite(audio.duration)) return audio.duration * 1000;
-        const buttons = store.getState().annotationButtons;
-        return Math.max(...buttons.map(btn => parseInt(btn.dataset.end)));
-    }
-
-    /**
      * Draws the sections of the shown themes along the recording, under the
-     * audio player. Clicking a section jumps to it
+     * seek bar of the player
      */
     function updateThemeTimeline() {
-        themeTimeline.hidden = !annotationsDiv.classList.contains('has-themes');
-        themeTimeline.querySelectorAll('.theme-timeline-segment').forEach(s => s.remove());
-        if (themeTimeline.hidden) return;
+        themeTimeline.innerHTML = '';
 
         const length = getRecordingLength();
         store.getState().themeSections.forEach(section => {
             const start = themeSectionStart(section);
-            const end = parseInt(section.buttons.at(-1).dataset.end);
-            const sameTheme = getThemeSectionsOf(section.theme);
+            const end = themeSectionEnd(section);
 
             const segment = document.createElement('div');
             segment.className = 'theme-timeline-segment';
             segment.style.left = `${start / length * 100}%`;
             segment.style.width = `${(end - start) / length * 100}%`;
             segment.style.setProperty('--tag-color', themeColorMap[section.theme]);
-            segment.title = `${section.theme} ` +
-                `(${sameTheme.indexOf(section) + 1} of ${sameTheme.length})`;
-            segment.addEventListener('click', () => jumpToThemeSection(section));
             themeTimeline.appendChild(segment);
         });
+    }
 
-        updateThemeTimelinePlayhead();
+    // --- Audio player ---
+
+    /**
+     * Returns the length of the current recording: the audio duration if the
+     * audio is loaded, otherwise the end of the last annotation
+     *
+     * @returns {Number} Length in milliseconds (0 if no recording is loaded)
+     */
+    function getRecordingLength() {
+        if (Number.isFinite(audio.duration)) return audio.duration * 1000;
+        const buttons = store.getState().annotationButtons;
+        return Math.max(0, ...buttons.map(btn => parseInt(btn.dataset.end)));
     }
 
     /**
-     * Moves the playhead on the theme timeline to the current position
+     * Formats a time as m:ss, or h:mm:ss for times of an hour or more
+     *
+     * @param {Number} ms - time in milliseconds
+     * @returns {String} Formatted time
      */
-    function updateThemeTimelinePlayhead() {
-        if (themeTimeline.hidden) return;
-        themeTimelinePlayhead.style.left =
-            `${getPlaybackPosition() / getRecordingLength() * 100}%`;
+    function formatTime(ms) {
+        const totalSeconds = Math.floor(ms / 1000);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor(totalSeconds / 60) % 60;
+        const seconds = String(totalSeconds % 60).padStart(2, '0');
+        return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+                         : `${minutes}:${seconds}`;
+    }
+
+    /**
+     * Updates the play/pause button, the time display and the seek bar to
+     * match the audio
+     */
+    function updatePlayer() {
+        const length = getRecordingLength();
+        const position = getPlaybackPosition();
+
+        playPauseBtn.classList.toggle('playing', !audio.paused);
+        playPauseBtn.setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
+        playerTime.textContent = `${formatTime(position)} / ${formatTime(length)}`;
+        seekBar.max = length / 1000;
+        seekBar.value = position / 1000;
+    }
+
+    /**
+     * Shows the time and the theme section (if any) under the mouse as the
+     * tooltip of the seek bar
+     *
+     * @param {MouseEvent} event - mouse movement over the seek bar
+     */
+    function updateSeekBarTooltip(event) {
+        const rect = seekBar.getBoundingClientRect();
+        const position = (event.clientX - rect.left) / rect.width * getRecordingLength();
+        const section = store.getState().themeSections.find(
+            s => themeSectionStart(s) <= position && position <= themeSectionEnd(s));
+
+        if (section) {
+            const sameTheme = getThemeSectionsOf(section.theme);
+            seekBar.title = `${formatTime(position)} · ${section.theme} ` +
+                `(${sameTheme.indexOf(section) + 1} of ${sameTheme.length})`;
+        } else {
+            seekBar.title = formatTime(position);
+        }
     }
 
     /**
@@ -2797,14 +2952,49 @@
     // Keep the current section number up to date during playback
     audio.addEventListener('timeupdate', updateThemeNav);
 
-    // Theme timeline ----
+    // Audio player ----
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    const playerTime = document.getElementById('playerTime');
+    const seekBar = document.getElementById('seekBar');
     const themeTimeline = document.getElementById('themeTimeline');
-    const themeTimelinePlayhead = document.getElementById('themeTimelinePlayhead');
 
-    audio.addEventListener('timeupdate', updateThemeTimelinePlayhead);
+    playPauseBtn.addEventListener('click', () => {
+        if (audio.paused) {
+            audio.play();
+        } else {
+            audio.pause();
+        }
+    });
+
+    // Seek while the user clicks or drags the seek bar (or uses arrow keys)
+    seekBar.addEventListener('input', () => {
+        const position = seekBar.value * 1000;
+        // Also remember the position in case the audio can't be loaded
+        store.setNavPosition(position);
+        audio.currentTime = position / 1000;
+        updateThemeNav();
+        updatePlayer();
+    });
+
+    seekBar.addEventListener('mousemove', updateSeekBarTooltip);
+
+    ['play', 'pause', 'timeupdate'].forEach(event => {
+        audio.addEventListener(event, updatePlayer);
+    });
+
     // Once the audio is loaded, its duration is known -- redraw the timeline
-    // with it
-    audio.addEventListener('loadedmetadata', updateThemeTimeline);
+    // and the player with it
+    audio.addEventListener('loadedmetadata', () => {
+        updateThemeTimeline();
+        updatePlayer();
+    });
+
+    // The player is disabled until a recording is selected
+    store.addEventListener('recordingChange', () => {
+        playPauseBtn.disabled = false;
+        seekBar.disabled = false;
+        updatePlayer();
+    });
 
     themeMoreBtn.addEventListener('click', () => {
         themeControls.classList.toggle('collapsed');
