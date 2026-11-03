@@ -620,6 +620,44 @@
             animation: theme-section-flash 2s ease-out;
         }
 
+        /* -- Theme timeline under the audio player -- */
+
+        /* Overview of theme sections along the recording: a grey track with
+        a colored segment per section, and a playhead for the current
+        position */
+        #themeTimeline {
+            position: relative;
+            height: 10px;
+            /* Pulled up towards the audio player, which has a bottom margin */
+            margin: -0.5em 12px 0.75em;
+            border-radius: 5px;
+            background: #e9ecef;
+            overflow: hidden;
+        }
+
+        .theme-timeline-segment {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            min-width: 2px; /* Keep very short sections visible */
+            background: var(--tag-color);
+            cursor: pointer;
+        }
+
+        .theme-timeline-segment:hover {
+            filter: brightness(0.85);
+        }
+
+        #themeTimelinePlayhead {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #333;
+            pointer-events: none; /* Clicks go to the segment underneath */
+            z-index: 1;
+        }
+
         /* -- Theme controls above the transcript -- */
 
         #themeControls {
@@ -631,6 +669,7 @@
 
         /* Needed because the rules above and below set display, which would
         otherwise override the `hidden` attribute */
+        #themeTimeline[hidden],
         #themeControls[hidden],
         #themeNav[hidden] {
             display: none;
@@ -1256,6 +1295,10 @@
         <div id="rightHeader">
             <div id="audioBox">
                 <audio id="audio" controls></audio>
+            </div>
+            <!-- Theme sections along the recording -->
+            <div id="themeTimeline" hidden>
+                <div id="themeTimelinePlayhead"></div>
             </div>
             <div id="themeControls" class="collapsed" hidden>
                 <span id="themeControlsHeading"></span>
@@ -2346,6 +2389,7 @@
         });
 
         updateThemeNav();
+        updateThemeTimeline();
     }
 
     /**
@@ -2573,6 +2617,59 @@
         });
 
         updateThemeNav();
+        updateThemeTimelinePlayhead();
+    }
+
+    // --- Theme timeline ---
+
+    /**
+     * Returns the length of the current recording: the audio duration if the
+     * audio is loaded, otherwise the end of the last annotation
+     *
+     * @returns {Number} Length in milliseconds
+     */
+    function getRecordingLength() {
+        if (Number.isFinite(audio.duration)) return audio.duration * 1000;
+        const buttons = store.getState().annotationButtons;
+        return Math.max(...buttons.map(btn => parseInt(btn.dataset.end)));
+    }
+
+    /**
+     * Draws the sections of the shown themes along the recording, under the
+     * audio player. Clicking a section jumps to it
+     */
+    function updateThemeTimeline() {
+        themeTimeline.hidden = !annotationsDiv.classList.contains('has-themes');
+        themeTimeline.querySelectorAll('.theme-timeline-segment').forEach(s => s.remove());
+        if (themeTimeline.hidden) return;
+
+        const length = getRecordingLength();
+        store.getState().themeSections.forEach(section => {
+            const start = themeSectionStart(section);
+            const end = parseInt(section.buttons.at(-1).dataset.end);
+            const sameTheme = getThemeSectionsOf(section.theme);
+
+            const segment = document.createElement('div');
+            segment.className = 'theme-timeline-segment';
+            segment.style.left = `${start / length * 100}%`;
+            segment.style.width = `${(end - start) / length * 100}%`;
+            segment.style.setProperty('--tag-color', themeColorMap[section.theme]);
+            segment.title = `${section.theme} ` +
+                `(${sameTheme.indexOf(section) + 1} of ${sameTheme.length})`;
+            segment.addEventListener('click', () => jumpToThemeSection(section));
+            themeTimeline.appendChild(segment);
+        });
+
+        updateThemeTimelinePlayhead();
+    }
+
+    /**
+     * Moves the playhead on the theme timeline to the current position
+     */
+    function updateThemeTimelinePlayhead() {
+        if (themeTimeline.hidden) return;
+        themeTimelinePlayhead.style.left =
+            `${getPlaybackPosition() / getRecordingLength() * 100}%`;
     }
 
     /**
@@ -2699,6 +2796,15 @@
 
     // Keep the current section number up to date during playback
     audio.addEventListener('timeupdate', updateThemeNav);
+
+    // Theme timeline ----
+    const themeTimeline = document.getElementById('themeTimeline');
+    const themeTimelinePlayhead = document.getElementById('themeTimelinePlayhead');
+
+    audio.addEventListener('timeupdate', updateThemeTimelinePlayhead);
+    // Once the audio is loaded, its duration is known -- redraw the timeline
+    // with it
+    audio.addEventListener('loadedmetadata', updateThemeTimeline);
 
     themeMoreBtn.addEventListener('click', () => {
         themeControls.classList.toggle('collapsed');
