@@ -27,6 +27,23 @@
         // used to jump to their initial timestamp) or not.
         const clickableAnnotationNotes = false;
 
+        // Name of the annotation field holding its theme(s). Several themes
+        // can be separated by ";". Annotations without it get no theme.
+        const annThemeField = "THEME";
+
+        // Annotations with the same theme are shown as one section even if
+        // there are annotations without themes between them (e.g.,
+        // interviewer questions or notes) -- but only if there are no more
+        // than this number of them. Set to 0 to never join sections this way
+        const themeSectionMaxGap = 2;
+
+        // Optional fixed colors for specific themes, e.g. {"Work": "#4e79a7"}.
+        // Themes not listed here get colors from the default palette.
+        const fixedThemeColors = {};
+
+        // This is the heading of the theme controls above the transcript
+        const themeControlsHeading = "Theme labels:";
+
         const licenceHTML = ``
         const helpHTML = ``;
     </script>
@@ -326,6 +343,433 @@
             font-weight: bold;
             cursor: not-allowed;
             background-color: var(--ann-highlight-color);
+        }
+
+        /* --- THEMATIC ANNOTATIONS --- */
+
+        /* Colors of individual themes are set from JavaScript as --tag-color
+        (and --tag-text-color for text on top of it). They are called "tag"
+        rather than "theme" to avoid confusion with --theme-text-color and
+        other variables of the page's color theme */
+
+        /* Annotations are a flex column with a fixed gap, so that the theme
+        rail can bridge exactly the gap between consecutive annotations */
+        #annotations {
+            /* Maximum width of the area to the left of annotations, where
+            theme labels are displayed. The area is sized to fit the longest
+            label in a recording, up to this width; longer labels are cut with
+            an ellipsis (the full theme is shown on mouse hover) */
+            --theme-gutter-max-width: 9em;
+
+            /* Maximum extra width added to the above for labels of secondary
+            themes (shown to the left of the primary theme of an annotation).
+            Labels which don't fit are cut with an ellipsis */
+            --theme-gutter-secondary-width: 5em;
+
+            --ann-gap: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: var(--ann-gap);
+        }
+
+        /* Make room for theme labels, but only if the recording has any.
+        --theme-gutter-width is set by updateThemeGutterWidth() */
+        #annotations.has-themes {
+            padding-left: var(--theme-gutter-width, var(--theme-gutter-max-width));
+        }
+
+        #annotations > .annotation-btn {
+            margin: 0;
+            position: relative;
+            overflow: visible; /* Rails and labels are drawn outside the button */
+        }
+
+        /* -- Rails -- */
+
+        /* Rail in the left-hand side gutter. By default, it extends upwards to 
+        connect with the previous annotation in the same section. Untagged 
+        annotations inside a section (.theme-section-bridge) get the rail 
+        only */
+        #annotations > .annotation-btn.theme-section-tagged::before,
+        #annotations > .annotation-btn.theme-section-bridge::before {
+            content: '';
+            position: absolute;
+            left: -14px;
+            width: 8px;
+            top: calc(-1px - var(--ann-gap));
+            bottom: -1px;
+            border-left: 4px solid var(--tag-color);
+        }
+
+        /* First annotation in a section: the rail starts with a tick pointing
+        to the annotation, level with the label, forming a bracket */
+        #annotations > .annotation-btn.theme-section-start::before {
+            top: 12px;
+            border-top: 4px solid var(--tag-color);
+            border-top-left-radius: 4px;
+        }
+
+        /* Last annotation in a section: the rail ends with a tick */
+        #annotations > .annotation-btn.theme-section-end::before {
+            bottom: 12px;
+            border-bottom: 4px solid var(--tag-color);
+            border-bottom-left-radius: 4px;
+        }
+
+        /* Single-line section: no bracket, just a horizontal line connecting
+        the label to the annotation */
+        #annotations > .annotation-btn.theme-section-start.theme-section-end::before {
+            left: -18px;
+            width: 18px;
+            bottom: auto;
+            border-left: none;
+            border-bottom: none;
+            border-radius: 0;
+        }
+
+        /* -- Labels -- */
+
+        /* Row of theme labels to the left of the rail: secondary themes on
+        the left, the primary theme next to the rail. The row has the height
+        of a label, so that it stays level with the bracket ticks */
+        .theme-labels {
+            display: flex;
+            position: absolute;
+            right: calc(100% + 18px); /* Just left of the rail */
+            top: 4px;
+            height: 20px;
+            align-items: center;
+            gap: 3px;
+            max-width: calc(var(--theme-gutter-width, var(--theme-gutter-max-width)) - 20px);
+        }
+
+        /* At the end of a section, the label is anchored to the bottom, level
+        with the closing tick */
+        .theme-section-end:not(.theme-section-start) > .theme-labels {
+            top: auto;
+            bottom: 4px;
+        }
+
+        /* Move labels a bit further left when there is a node on the rail,
+        so that they don't touch it (also used in updateThemeGutterWidth()).
+        This applies to the whole section, so that its labels stay aligned */
+        .theme-section-has-arrows > .theme-labels {
+            right: calc(100% + 24px);
+            max-width: calc(var(--theme-gutter-width, var(--theme-gutter-max-width)) - 26px);
+        }
+
+        /* Colored label of a theme */
+        .theme-label {
+            background: var(--tag-color);
+            color: var(--tag-text-color);
+            border: 1px solid var(--tag-color);
+            border-radius: 10px;
+            padding: 1px 8px;
+            font-family: sans-serif;
+            font-size: small;
+            font-weight: bold;
+            line-height: 1.2;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
+            user-select: none;
+        }
+
+        /* The primary theme label is shown only at the start and the end of a
+        section. It doesn't shrink to make room for secondary themes, and is
+        only cut (with an ellipsis) if it is longer than
+        --theme-gutter-max-width allows */
+        .theme-label.theme-primary {
+            order: 1;
+            flex-shrink: 0;
+            max-width: calc(var(--theme-gutter-max-width) - 20px);
+        }
+
+        .theme-section-tagged:not(.theme-section-start):not(.theme-section-end) .theme-primary {
+            display: none;
+        }
+
+        /* Tab-shaped labels in multi-line sections: the start label is flat
+        at the bottom, opening downwards into the section, and the end label
+        is flat at the top, closing it. The flat edge corners are slightly
+        rounded */
+        .theme-section-start:not(.theme-section-end) .theme-primary {
+            border-radius: 10px 10px 3px 3px;
+        }
+
+        .theme-section-end:not(.theme-section-start) .theme-primary {
+            border-radius: 3px 3px 10px 10px;
+        }
+
+        /* Secondary themes: smaller, tinted labels with a "+", shown on every
+        annotation. If space is short, they shrink before the primary theme
+        does */
+        .theme-label.theme-secondary {
+            background: color-mix(in srgb, var(--tag-color) 15%, white);
+            color: #333;
+            font-weight: normal;
+            font-size: x-small;
+            min-width: 0;
+            flex-shrink: 3;
+        }
+
+        .theme-label.theme-secondary::before {
+            content: '+ ';
+        }
+
+        /* Themes switched off in the theme controls */
+        .theme-label.theme-hidden {
+            display: none;
+        }
+
+        /* -- Section arrows -- */
+
+        /* Round buttons to jump to the previous / next section of a theme,
+        drawn as nodes on the rail: on the top corner of the bracket
+        (previous) or on the bottom corner (next). They are shown only if
+        such a section exists. The node is centred on the rail (-12px) and on
+        the tick (14px from the top or the bottom) */
+        .theme-section-arrow {
+            display: none;
+            position: absolute;
+            left: -20px;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border: 2px solid var(--tag-color);
+            border-radius: 50%;
+            background: white;
+            color: color-mix(in srgb, var(--tag-color) 70%, black);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .theme-section-arrow:hover {
+            background: color-mix(in srgb, var(--tag-color) 25%, white);
+        }
+
+        .theme-section-has-prev > .theme-section-arrow-prev,
+        .theme-section-has-next > .theme-section-arrow-next {
+            display: flex;
+        }
+
+        .theme-section-arrow-prev {
+            top: 6px;
+        }
+
+        .theme-section-arrow-next {
+            bottom: 6px;
+        }
+
+        /* Triangles are drawn with borders rather than text characters,
+        whose position within the line varies between fonts */
+        .theme-section-arrow::before {
+            content: '';
+            border-left: 3.5px solid transparent;
+            border-right: 3.5px solid transparent;
+        }
+
+        .theme-section-arrow-prev::before {
+            border-bottom: 4px solid currentColor;
+        }
+
+        .theme-section-arrow-next::before {
+            border-top: 4px solid currentColor;
+        }
+
+        /* Single-line section: the node sits on the connector line */
+        .theme-section-start.theme-section-end > .theme-section-arrow-next {
+            top: 6px;
+            bottom: auto;
+        }
+
+        /* Single-line section with both arrows: one capsule centred on the
+        connector line, split into a "previous" top half and a "next" bottom
+        half, like a stepper control */
+        .theme-section-has-prev.theme-section-has-next > .theme-section-arrow {
+            height: 13px;
+        }
+
+        .theme-section-has-prev.theme-section-has-next > .theme-section-arrow-prev {
+            top: 2px;
+            border-bottom-width: 1px;
+            border-radius: 8px 8px 0 0;
+        }
+
+        .theme-section-has-prev.theme-section-has-next > .theme-section-arrow-next {
+            top: 15px;
+            border-top: none;
+            border-radius: 0 0 8px 8px;
+        }
+
+        /* Fading ring around the annotations of a section after jumping to
+        it, so that the target is visible even if there was no scrolling. The
+        ring is held for a moment first, to outlast smooth scrolling */
+        @keyframes theme-section-flash {
+            0%, 30% {
+                box-shadow: 0 0 0 3px var(--tag-color);
+            }
+            100% {
+                box-shadow: 0 0 0 3px transparent;
+            }
+        }
+
+        #annotations > .annotation-btn.theme-section-flash {
+            animation: theme-section-flash 2s ease-out;
+        }
+
+        /* -- Theme controls above the transcript -- */
+
+        #themeControls {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin-bottom: 0.5em;
+        }
+
+        /* Needed because the rules above and below set display, which would
+        otherwise override the `hidden` attribute */
+        #themeControls[hidden],
+        #themeNav[hidden] {
+            display: none;
+        }
+
+        #themeControlsHeading {
+            font-size: small;
+            font-weight: bold;
+            color: var(--theme-text-color);
+            white-space: nowrap;
+            /* Align with the text in the chips */
+            padding-top: 3px;
+        }
+
+        #themeChips {
+            flex: 1;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 6px;
+            font-size: small;
+            overflow: hidden;
+        }
+
+        /* Roughly one row of chips -- tweak if chip padding changes */
+        #themeControls.collapsed #themeChips {
+            max-height: calc(1.2em + 8px);
+        }
+
+        #themeControls:not(.collapsed) #themeChips {
+            max-height: 30vh;
+            overflow-y: auto;
+        }
+
+        /* Theme chips double as a legend for the labels: a neutral chip with
+        a small round color swatch */
+        .theme-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 8px;
+            background: white;
+            border: 1px solid #ced4da;
+            border-radius: 10px;
+            color: #333;
+            font: inherit; /* Buttons don't inherit the font by default */
+            line-height: 1.2;
+            white-space: nowrap;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .theme-chip:hover {
+            background: #f1f3f5;
+        }
+
+        .theme-chip::before {
+            content: '';
+            flex-shrink: 0;
+            width: 10px;
+            height: 10px;
+            border: 2px solid var(--tag-color);
+            border-radius: 50%;
+            background: var(--tag-color);
+        }
+
+        .theme-chip-count {
+            color: #888;
+        }
+
+        /* Switched off themes (aria-pressed="false" also tells screen readers
+        that the toggle is off): hollow swatch, greyed out text. Sizes stay
+        the same, so that the chip doesn't change dimensions when toggled */
+        .theme-chip[aria-pressed="false"] {
+            color: #999;
+        }
+
+        .theme-chip[aria-pressed="false"]::before {
+            background: transparent;
+        }
+
+        /* Previous / next section buttons with the current section number,
+        shown when only one theme is shown */
+        #themeNav {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: small;
+            color: #333;
+            white-space: nowrap;
+        }
+
+        .theme-nav-btn {
+            padding: 2px 6px;
+            font-size: x-small;
+            line-height: 1.2;
+            color: #333;
+            background: white;
+            border: 1px solid var(--tag-color);
+            border-radius: 4px;
+        }
+
+        .theme-nav-btn:hover:not(:disabled) {
+            background: color-mix(in srgb, var(--tag-color) 15%, white);
+        }
+
+        .theme-nav-btn:disabled {
+            border-color: #ccc;
+        }
+
+        /* "+N more" / "Show less", "Show all" and "Hide all" links */
+        .theme-controls-actions {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
+
+        #themeShowAllBtn {
+            margin-right: 6px;
+        }
+
+        /* Buttons styled as links */
+        .theme-controls-link {
+            padding: 0;
+            border: none;
+            background: none;
+            font: inherit;
+            font-size: small;
+            color: var(--theme-text-color);
+            white-space: nowrap;
+        }
+
+        .theme-controls-link:hover:not(:disabled) {
+            text-decoration: underline;
+        }
+
+        /* Show all / Hide all, when there is nothing to show or hide */
+        .theme-controls-link:disabled {
+            background: none;
+            color: #aaa;
         }
 
         /* --- AUDIO PLAYER --- */
@@ -811,8 +1255,25 @@
     <div id="right">
         <div id="rightHeader">
             <div id="audioBox">
-                <audio id="audio" controls></audio> 
-            </div>  
+                <audio id="audio" controls></audio>
+            </div>
+            <div id="themeControls" class="collapsed" hidden>
+                <span id="themeControlsHeading"></span>
+                <div id="themeChips"></div>
+                <!-- Stepping through sections, shown when only one theme is shown -->
+                <span id="themeNav" hidden>
+                    <button id="themePrevBtn" class="theme-nav-btn" title="Previous section">&#9664;</button>
+                    <span id="themeNavPos" title="Current section"></span>
+                    <button id="themeNextBtn" class="theme-nav-btn" title="Next section">&#9654;</button>
+                </span>
+                <div class="theme-controls-actions">
+                    <button type="button" id="themeMoreBtn" class="theme-controls-link"></button>
+                    <span>
+                        <button type="button" id="themeShowAllBtn" class="theme-controls-link">Show all</button>
+                        <button type="button" id="themeHideAllBtn" class="theme-controls-link">Hide all</button>
+                    </span>
+                </div>
+            </div>
         </div>
 
         <div class="scrollBox" id="speakersAndAnnotations">
@@ -1194,12 +1655,38 @@
                 activeRecordingButton: null,
                 currentTranscript: null,
                 currentAudio: null,
-                annotationButtons: []
+                annotationButtons: [],
+                // Themes switched off by the user (kept across recordings)
+                hiddenThemes: new Set(),
+                // Sections of the current recording (see findThemeSections())
+                themeSections: [],
+                // Start of the section jumped to last (ms) -- used as the
+                // current position if the audio can't be loaded
+                navPosition: 0
             }
         }
 
         getState = function() {
             return this.#state
+        }
+
+        // Switch off the given themes (and switch on all others), and notify
+        // listeners so that theme chips and labels can be updated
+        setHiddenThemes = function(themes) {
+            this.#state.hiddenThemes = new Set(themes);
+
+            const event = new CustomEvent('themesChange', {
+                detail: this.getState()
+            });
+            this.dispatchEvent(event);
+        }
+
+        setThemeSections = function(sections) {
+            this.#state.themeSections = sections;
+        }
+
+        setNavPosition = function(position) {
+            this.#state.navPosition = position;
         }
 
         setCurrentRecording = function(recordingName) {
@@ -1213,6 +1700,7 @@
             this.#state.activeRecordingButton = currentButton;
             this.#state.currentTranscript = currentTranscript;
             this.#state.currentAudio = currentTranscript.filename;
+            this.#state.navPosition = 0;
             this.updateAnnotationButtons()
 
             // Create a custom event
@@ -1254,6 +1742,21 @@
                     if (!clickableAnnotationNotes) {
                         btn.disabled = true;
                     }
+                }
+
+                // Themes (if provided in the data). Rails and the visibility
+                // of individual labels are set in updateThemeLabels(),
+                // depending on the themes switched off by the user and the
+                // position within a section of annotations with the same theme
+                const themes = getThemes(ann);
+                btn.dataset.themes = themes.join(";");
+                if (themes.length > 0) {
+                    const labels = document.createElement('span');
+                    labels.className = 'theme-labels';
+                    labels.append(...themes.map(makeThemeLabel));
+                    // Section arrows are nodes on the rail, outside the labels
+                    btn.append(labels, makeThemeSectionArrow(btn, -1),
+                               makeThemeSectionArrow(btn, 1));
                 }
 
                 btn.onclick = () => {
@@ -1554,6 +2057,522 @@
         state.annotationButtons.forEach(btn => {
             annotationsDiv.appendChild(btn);
         })
+
+        createThemeChips();
+        updateThemes();
+    }
+
+    // --- Thematicn annotaions helpers ---
+
+    /**
+     * Extracts the list of themes from an annotation
+     *
+     * @param {Object} ann - annotation object
+     * @returns {String[]} List of unique themes (empty if none)
+     */
+    function getThemes(ann) {
+        const raw = ann[annThemeField];
+        if (raw === undefined || raw === null || raw === "") return [];
+        const list = Array.isArray(raw) ? raw : String(raw).split(";");
+        return [...new Set(list.map(t => String(t).trim()).filter(Boolean))];
+    }
+
+    /**
+     * Returns the themes of an annotation button (stored as a ";"-separated
+     * list when the button is created)
+     *
+     * @param {Element} btn - annotation button
+     * @returns {String[]} List of themes (empty if none)
+     */
+    function getButtonThemes(btn) {
+        return btn.dataset.themes === '' ? [] : btn.dataset.themes.split(";");
+    }
+
+    /**
+     * Picks black or white text, whichever is more legible on a given color
+     *
+     * @param {String} color - any valid CSS color
+     * @returns {String} Text color
+     */
+    function contrastTextColor(color) {
+        // Let the browser convert the color to rgb()
+        const probe = document.createElement('span');
+        probe.style.color = color;
+        document.body.appendChild(probe);
+        const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
+        probe.remove();
+        // Perceived brightness (YIQ formula)
+        return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#222' : '#fff';
+    }
+
+    /**
+     * Creates a colored label for a theme
+     *
+     * @param {String} theme - theme name
+     * @returns {Element} Label element
+     */
+    function makeThemeLabel(theme) {
+        const label = document.createElement('span');
+        label.className = 'theme-label';
+        label.textContent = theme;
+        label.title = theme;
+        label.dataset.theme = theme;
+        label.style.setProperty('--tag-color', themeColorMap[theme]);
+        label.style.setProperty('--tag-text-color', themeTextColorMap[theme]);
+        return label;
+    }
+
+    /**
+     * Creates a round button to jump to the previous or the next section of
+     * an annotation's primary theme. CSS shows it only where it applies
+     * (see updateThemeLabels())
+     *
+     * @param {Element} btn - annotation button
+     * @param {Number} direction - 1 for the next section, -1 for the previous
+     * @returns {Element} Arrow element
+     */
+    function makeThemeSectionArrow(btn, direction) {
+        const arrow = document.createElement('span');
+        // The triangle itself is drawn by CSS (see .theme-section-arrow::before)
+        arrow.className = 'theme-section-arrow ' +
+                          (direction > 0 ? 'theme-section-arrow-next' : 'theme-section-arrow-prev');
+        arrow.addEventListener('click', (e) => {
+            // Don't play the annotation the label belongs to
+            e.stopPropagation();
+
+            // Jump to the previous / next section of the same theme
+            const section = store.getState().themeSections.find(s => s.buttons.includes(btn));
+            const sameTheme = getThemeSectionsOf(section.theme);
+            const target = sameTheme[sameTheme.indexOf(section) + direction];
+            if (target) jumpToThemeSection(target);
+        });
+        return arrow;
+    }
+
+    // --- Theme chips ---
+
+    /**
+     * Creates theme chips for the themes in the current recording, and sizes
+     * the area for theme labels
+     */
+    function createThemeChips() {
+        const buttons = store.getState().annotationButtons;
+        const counts = new Map();
+        buttons.forEach(btn => {
+            getButtonThemes(btn).forEach(t => counts.set(t, (counts.get(t) ?? 0) + 1));
+        });
+
+        themeChips.innerHTML = '';
+
+        // Hide the whole control (and the gutter for theme labels) if
+        // nothing in this recording is tagged
+        const hasThemes = counts.size > 0;
+        annotationsDiv.classList.toggle('has-themes', hasThemes);
+        themeControls.hidden = !hasThemes;
+        if (!hasThemes) return;
+
+        updateThemeGutterWidth(buttons
+            .map(getButtonThemes)
+            .filter(themes => themes.length > 0));
+
+        // Most frequent themes first, so the collapsed row shows the most
+        // relevant ones
+        [...counts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .forEach(([theme, n]) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'theme-chip';
+                chip.dataset.theme = theme;
+                chip.style.setProperty('--tag-color', themeColorMap[theme]);
+                chip.title = 'Click to show/hide this theme, double-click to ' +
+                             'show only this theme and step through its sections';
+                chip.append(theme);
+
+                const count = document.createElement('span');
+                count.className = 'theme-chip-count';
+                count.textContent = `(${n})`;
+                chip.appendChild(count);
+
+                chip.addEventListener('click', (e) => {
+                    if (e.altKey) {
+                        showOnlyTheme(theme);
+                        return;
+                    }
+                    // Switch the theme on or off
+                    const hidden = new Set(store.getState().hiddenThemes);
+                    if (hidden.has(theme)) {
+                        hidden.delete(theme);
+                    } else {
+                        hidden.add(theme);
+                    }
+                    store.setHiddenThemes(hidden);
+                });
+
+                // Double click also fires two clicks before this, which
+                // cancel each other out
+                chip.addEventListener('dblclick', () => showOnlyTheme(theme));
+
+                themeChips.appendChild(chip);
+            });
+
+        updateThemeMoreBtn();
+    }
+
+    /**
+     * Switches off all themes except the given one. If it is already the
+     * only theme shown in the current recording, shows all themes instead
+     *
+     * @param {String} theme - theme to show
+     */
+    function showOnlyTheme(theme) {
+        const hidden = store.getState().hiddenThemes;
+        const chipThemes = [...themeChips.children].map(c => c.dataset.theme);
+        const isOnlyShown = !hidden.has(theme) &&
+            chipThemes.every(t => t === theme || hidden.has(t));
+
+        store.setHiddenThemes(isOnlyShown ? [] : allThemes.filter(t => t !== theme));
+    }
+
+    /**
+     * Updates chips and labels, when a recording is loaded or the set of
+     * switched off themes changed
+     */
+    function updateThemes() {
+        updateThemeChips();
+        updateThemeLabels();
+    }
+
+    /**
+     * Updates chip states and the Show all / Hide all links to match the set
+     * of switched off themes
+     */
+    function updateThemeChips() {
+        const hidden = store.getState().hiddenThemes;
+        const chips = [...themeChips.children];
+        chips.forEach(c => {
+            // A "pressed" chip is a theme which is shown
+            c.setAttribute('aria-pressed', !hidden.has(c.dataset.theme));
+        });
+
+        const nHidden = chips.filter(c => hidden.has(c.dataset.theme)).length;
+        themeShowAllBtn.disabled = nHidden === 0;
+        themeHideAllBtn.disabled = nHidden === chips.length;
+    }
+
+    /**
+     * Shows the "+N more" / "Show less" toggle only if chips overflow one row
+     */
+    function updateThemeMoreBtn() {
+        const chips = [...themeChips.children];
+        const firstRowTop = chips[0]?.offsetTop;
+        const overflowCount = chips.filter(c => c.offsetTop > firstRowTop).length;
+        themeMoreBtn.hidden = overflowCount === 0 &&
+                              themeControls.classList.contains('collapsed');
+        themeMoreBtn.textContent = themeControls.classList.contains('collapsed')
+            ? `+${overflowCount} more`
+            : 'Show less';
+    }
+
+    // --- Theme labels and sections ---
+
+    /**
+     * Updates theme rails and labels. The primary theme of an annotation is
+     * its first theme not switched off by the user; consecutive annotations
+     * with the same primary theme form a section, which gets a rail, labels
+     * at its start and end, and arrows to the previous / next section of the
+     * same theme. Annotations themselves always stay visible
+     */
+    function updateThemeLabels() {
+        const {annotationButtons: buttons, hiddenThemes: hidden} = store.getState();
+        const primary = new Map();
+
+        buttons.forEach(btn => {
+            btn.classList.remove('theme-section-tagged', 'theme-section-bridge', 'theme-section-start',
+                                 'theme-section-end', 'theme-section-has-prev',
+                                 'theme-section-has-next', 'theme-section-has-arrows');
+
+            const activeThemes = getButtonThemes(btn).filter(t => !hidden.has(t));
+            const primaryTheme = activeThemes[0] ?? '';
+            primary.set(btn, primaryTheme);
+
+            btn.querySelectorAll('.theme-label').forEach(label => {
+                const theme = label.dataset.theme;
+                label.classList.toggle('theme-hidden', hidden.has(theme));
+                label.classList.toggle('theme-primary', theme === primaryTheme);
+                label.classList.toggle('theme-secondary',
+                                       !hidden.has(theme) && theme !== primaryTheme);
+            });
+        });
+
+        const themeSections = findThemeSections(buttons, primary);
+        store.setThemeSections(themeSections);
+
+        // Group sections by theme, to know which ones have a previous / next
+        // section of the same theme
+        const sectionsByTheme = new Map();
+        themeSections.forEach(section => {
+            if (!sectionsByTheme.has(section.theme)) sectionsByTheme.set(section.theme, []);
+            sectionsByTheme.get(section.theme).push(section);
+        });
+
+        sectionsByTheme.forEach((sections, theme) => {
+            sections.forEach((section, i) => {
+                const first = section.buttons[0];
+                const last = section.buttons.at(-1);
+                const hasPrev = i > 0;
+                const hasNext = i < sections.length - 1;
+
+                section.buttons.forEach(btn => {
+                    // Untagged annotations only get the rail
+                    btn.classList.add(btn.dataset.themes === '' ? 'theme-section-bridge' : 'theme-section-tagged');
+                    btn.style.setProperty('--tag-color', themeColorMap[theme]);
+                    btn.classList.toggle('theme-section-has-arrows', hasPrev || hasNext);
+                });
+                first.classList.add('theme-section-start');
+                last.classList.add('theme-section-end');
+
+                if (hasPrev) {
+                    first.classList.add('theme-section-has-prev');
+                    first.querySelector('.theme-section-arrow-prev').title =
+                        `Previous section: ${theme} (${i} of ${sections.length})`;
+                }
+                if (hasNext) {
+                    last.classList.add('theme-section-has-next');
+                    last.querySelector('.theme-section-arrow-next').title =
+                        `Next section: ${theme} (${i + 2} of ${sections.length})`;
+                }
+            });
+        });
+
+        updateThemeNav();
+    }
+
+    /**
+     * Groups annotations into sections: consecutive annotations with the
+     * same primary theme. Up to themeSectionMaxGap untagged annotations
+     * (without themes in the data, e.g., interviewer questions or notes)
+     * don't interrupt a section and become part of it. Tagged annotations
+     * whose themes are all switched off do interrupt it -- otherwise, showing
+     * a single theme would merge all its sections into one
+     *
+     * @param {Element[]} buttons - annotation buttons, in order
+     * @param {Map} primary - primary theme of each annotation ('' if none)
+     * @returns {Object[]} Sections as {theme, buttons}, in order
+     */
+    function findThemeSections(buttons, primary) {
+        const sections = [];
+        let current = null;  // Section being built
+        let untagged = [];   // Untagged annotations since the last tagged one
+
+        buttons.forEach(btn => {
+            if (btn.dataset.themes === '') {
+                untagged.push(btn);
+                return;
+            }
+
+            const theme = primary.get(btn);
+            if (current && theme === current.theme &&
+                untagged.length <= themeSectionMaxGap) {
+                current.buttons.push(...untagged, btn);
+            } else if (theme === '') {
+                current = null;
+            } else {
+                current = {theme, buttons: [btn]};
+                sections.push(current);
+            }
+            untagged = [];
+        });
+
+        return sections;
+    }
+
+    /**
+     * Measures the width of an element added to the annotations area
+     *
+     * @param {Element} el - element to measure (removed afterwards)
+     * @returns {Number} Width in pixels
+     */
+    function measureInAnnotations(el) {
+        el.style.position = 'absolute';
+        el.style.visibility = 'hidden';
+        annotationsDiv.appendChild(el);
+        const width = Math.ceil(el.getBoundingClientRect().width);
+        el.remove();
+        return width;
+    }
+
+    /**
+     * Sizes the area for theme labels to fit the widest row of labels in
+     * the recording. The primary theme gets up to --theme-gutter-max-width,
+     * and secondary themes get up to --theme-gutter-secondary-width on top
+     * of that. Themes switched off are included, so that the transcript
+     * doesn't shift when the user toggles themes
+     *
+     * @param {String[][]} themeLists - lists of themes of tagged annotations
+     */
+    function updateThemeGutterWidth(themeLists) {
+        // Theme widths when shown as the primary and as a secondary theme
+        const primaryWidths = new Map();
+        const secondaryWidths = new Map();
+        new Set(themeLists.flat()).forEach(theme => {
+            const primaryProbe = makeThemeLabel(theme);
+            primaryProbe.style.maxWidth = 'none';
+            primaryWidths.set(theme, measureInAnnotations(primaryProbe));
+
+            const secondaryProbe = makeThemeLabel(theme);
+            secondaryProbe.classList.add('theme-secondary');
+            secondaryWidths.set(theme, measureInAnnotations(secondaryProbe));
+        });
+
+        // Convert the CSS limits to pixels. 20px of the gutter are taken by
+        // the rail (see .theme-labels)
+        const lengthProbe = document.createElement('div');
+        lengthProbe.style.width = 'var(--theme-gutter-max-width)';
+        const maxPrimary = measureInAnnotations(lengthProbe) - 20;
+        lengthProbe.style.width = 'var(--theme-gutter-secondary-width)';
+        const maxSecondary = measureInAnnotations(lengthProbe);
+
+        const maxRowWidth = Math.max(...themeLists.map(([primary, ...secondary]) => {
+            // Any theme of the annotation can become the primary one, if
+            // the themes before it are switched off -- use the widest one
+            const widestTheme = Math.max(...[primary, ...secondary].map(t => primaryWidths.get(t)));
+            let width = Math.min(widestTheme, maxPrimary);
+            if (secondary.length > 0) {
+                // Labels in a row are separated by 3px gaps (see .theme-labels)
+                const secondaryTotal = secondary.reduce(
+                    (sum, t) => sum + secondaryWidths.get(t) + 3, 0);
+                width += Math.min(secondaryTotal, maxSecondary);
+            }
+            return width;
+        }));
+
+        // 26px leave room for the rail, including the section arrow nodes on
+        // it (see .theme-labels and .theme-section-arrow)
+        annotationsDiv.style.setProperty('--theme-gutter-width', `${maxRowWidth + 26}px`);
+    }
+
+    // --- Section navigation ---
+
+    /**
+     * Returns the start of a section
+     *
+     * @param {Object} section - section from findThemeSections()
+     * @returns {Number} Start timestamp in milliseconds
+     */
+    function themeSectionStart(section) {
+        return parseInt(section.buttons[0].dataset.start);
+    }
+
+    /**
+     * Returns the sections of a theme in the current recording
+     *
+     * @param {String} theme - theme
+     * @returns {Object[]} Sections, in order
+     */
+    function getThemeSectionsOf(theme) {
+        return store.getState().themeSections.filter(s => s.theme === theme);
+    }
+
+    /**
+     * Returns the theme whose sections can be stepped through with the
+     * buttons above the transcript: the only theme shown in the recording
+     *
+     * @returns {String|null} Theme, or null if several themes (or none) are
+     *   shown
+     */
+    function getNavTheme() {
+        const hidden = store.getState().hiddenThemes;
+        const shown = [...themeChips.children].filter(c => !hidden.has(c.dataset.theme));
+        return shown.length === 1 ? shown[0].dataset.theme : null;
+    }
+
+    /**
+     * Returns the current position in the recording. If the audio can't be
+     * loaded, the start of the section jumped to last is used instead
+     *
+     * @returns {Number} Position in milliseconds
+     */
+    function getPlaybackPosition() {
+        return audio.readyState > 0 ? audio.currentTime * 1000
+                                    : store.getState().navPosition;
+    }
+
+    /**
+     * Finds the section of a theme to jump to from the current position
+     *
+     * @param {String} theme - theme
+     * @param {Number} direction - 1 for the next section, -1 for the previous
+     * @returns {Object|undefined} Section, or undefined if there is none
+     */
+    function findNavSection(theme, direction) {
+        const sections = getThemeSectionsOf(theme);
+        const position = getPlaybackPosition();
+        if (direction > 0) {
+            return sections.find(s => themeSectionStart(s) > position + 100);
+        }
+        // Like in audio players: if more than 1.5s into a section, go back
+        // to its start first
+        return sections.findLast(s => themeSectionStart(s) < position - 1500);
+    }
+
+    /**
+     * Shows or hides the section navigation buttons above the transcript,
+     * and updates their state
+     */
+    function updateThemeNav() {
+        const theme = getNavTheme();
+        themeNav.hidden = theme === null;
+        if (theme === null) return;
+
+        const sections = getThemeSectionsOf(theme);
+        const position = getPlaybackPosition();
+        const current = sections.filter(s => themeSectionStart(s) <= position).length;
+
+        themeNav.style.setProperty('--tag-color', themeColorMap[theme]);
+        themeNavPos.textContent = `${current > 0 ? current : '–'} / ${sections.length}`;
+        themePrevBtn.disabled = !findNavSection(theme, -1);
+        themeNextBtn.disabled = !findNavSection(theme, 1);
+    }
+
+    /**
+     * Jumps to the previous or the next section from the current position
+     * (used by the buttons above the transcript)
+     *
+     * @param {Number} direction - 1 for the next section, -1 for the previous
+     */
+    function jumpToNavSection(direction) {
+        const theme = getNavTheme();
+        const target = theme && findNavSection(theme, direction);
+        if (target) jumpToThemeSection(target);
+    }
+
+    /**
+     * Jumps to the start of a section: moves playback there (it continues or
+     * stays paused), scrolls to it and briefly highlights it
+     *
+     * @param {Object} section - section from findThemeSections()
+     */
+    function jumpToThemeSection(section) {
+        store.setNavPosition(themeSectionStart(section));
+        audio.currentTime = themeSectionStart(section) / 1000;
+
+        // Also scroll explicitly, in case the audio can't be loaded (and the
+        // 'seeked' event doesn't fire)
+        section.buttons[0].scrollIntoView({behavior: 'smooth', block: 'center'});
+
+        // Highlight the section (see .theme-section-flash), restarting the
+        // animation if it is still running from a previous jump
+        section.buttons.forEach(btn => {
+            btn.classList.remove('theme-section-flash');
+            void btn.offsetWidth;
+            btn.classList.add('theme-section-flash');
+            btn.addEventListener('animationend',
+                                 () => btn.classList.remove('theme-section-flash'),
+                                 {once: true});
+        });
+
+        updateThemeNav();
     }
 
     /**
@@ -1586,8 +2605,10 @@
     topHeader.innerHTML = pageHeader;
 
     // Create an overall object to keep track of the currently active recording
+    // and the themes switched off by the user
     const store = new appState();
     store.addEventListener('recordingChange', handleRecordingUpdate);
+    store.addEventListener('themesChange', updateThemes);
 
     // Create a few accessors for the necessary UI elements ----
     const speakersAndAnnotationsDiv = document.getElementById('speakersAndAnnotations');
@@ -1631,6 +2652,64 @@
         fileList.appendChild(btn);
         fileButtons.push(btn);
     });
+
+    // Thematic annotations colors ----
+
+    // Based on Tableau 10, with the yellow replaced by a darker gold, so that
+    // it does not blend with the highlight of the currently playing annotation
+    const themePalette = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
+                          "#b6992d", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"];
+
+    const allThemes = [...new Set(
+        transcripts.flatMap(t => t.annotations.flatMap(getThemes))
+    )].sort();
+
+    // Colors are assigned over the list of all themes, so that a theme has
+    // the same color in every recording
+    const themeColorMap = Object.fromEntries(allThemes.map((theme, i) => [
+        theme,
+        fixedThemeColors[theme] ??
+            (i < themePalette.length
+                ? themePalette[i]
+                // Beyond the palette, spread hues using the golden angle
+                : `hsl(${(i * 137.5) % 360} 55% 42%)`)
+    ]));
+
+    const themeTextColorMap = Object.fromEntries(
+        Object.entries(themeColorMap).map(([theme, color]) => [theme, contrastTextColor(color)])
+    );
+
+    // Theme controls ----
+    const themeControls = document.getElementById('themeControls');
+    const themeChips = document.getElementById('themeChips');
+    const themeMoreBtn = document.getElementById('themeMoreBtn');
+    const themeShowAllBtn = document.getElementById('themeShowAllBtn');
+    const themeHideAllBtn = document.getElementById('themeHideAllBtn');
+
+    document.getElementById('themeControlsHeading').textContent = themeControlsHeading;
+
+    // Section navigation ----
+    const themeNav = document.getElementById('themeNav');
+    const themeNavPos = document.getElementById('themeNavPos');
+    const themePrevBtn = document.getElementById('themePrevBtn');
+    const themeNextBtn = document.getElementById('themeNextBtn');
+
+    themePrevBtn.addEventListener('click', () => jumpToNavSection(-1));
+    themeNextBtn.addEventListener('click', () => jumpToNavSection(1));
+
+    // Keep the current section number up to date during playback
+    audio.addEventListener('timeupdate', updateThemeNav);
+
+    themeMoreBtn.addEventListener('click', () => {
+        themeControls.classList.toggle('collapsed');
+        updateThemeMoreBtn();
+    });
+
+    themeShowAllBtn.addEventListener('click', () => store.setHiddenThemes([]));
+    themeHideAllBtn.addEventListener('click', () => store.setHiddenThemes(allThemes));
+
+    // Re-check overflow when the panel is resized
+    new ResizeObserver(updateThemeMoreBtn).observe(themeChips);
 
     // Create filters ----
 
