@@ -394,8 +394,11 @@
         #annotations > .annotation-btn.theme-section-bridge::before {
             content: '';
             position: absolute;
+            /* The box-sizing rule at the top doesn't apply to ::before -- set
+            it here, so that the width includes the rail itself */
+            box-sizing: border-box;
             left: -14px;
-            width: 8px;
+            width: 12px; /* The ticks reach to 2px from the annotation */
             top: calc(-1px - var(--ann-gap));
             bottom: -1px;
             border-left: 4px solid var(--tag-color);
@@ -625,16 +628,34 @@
         /* Overview of theme sections along the recording: a grey track with
         a colored segment per section, under the seek bar of the player. It
         is inset by half the width of the seek bar's thumb, which can't go
-        further than its own centre */
-        #themeTimeline {
+        further than its own centre (see --thumb-width) */
+        .theme-timeline {
             position: absolute;
-            left: 2px;
-            right: 2px;
-            top: 4px;
-            height: 10px;
-            border-radius: 5px;
+            left: calc(var(--thumb-width) / 2);
+            right: calc(var(--thumb-width) / 2);
+            /* Centred vertically in the seek bar */
+            top: calc((var(--track-height) - var(--timeline-height)) / 2);
+            height: var(--timeline-height);
+            border-radius: calc(var(--timeline-height) / 2);
             background: #e9ecef;
             overflow: hidden;
+        }
+
+        /* The timeline is drawn twice, to show playback progress without
+        changing theme colors: thin for the whole recording... */
+        #themeTimeline {
+            --timeline-height: 3px;
+        }
+
+        /* ...and thicker on top of it, cut off at the playhead (--progress,
+        from 0 to 1, set by updatePlayer()) */
+        #themeTimelinePlayed {
+            --timeline-height: 8px;
+            clip-path: inset(0 calc(100% - var(--progress, 0) * 100%) 0 0);
+            /* Darker grey than the unplayed part, visible between sections
+            (or along the whole bar, if no sections are shown). It has a
+            slight tint of the primary color, like other interface colors */
+            background: color-mix(in srgb, var(--primary-color) 8%, #c4c9cf);
         }
 
         .theme-timeline-segment {
@@ -643,6 +664,11 @@
             bottom: 0;
             min-width: 2px; /* Keep very short sections visible */
             background: var(--tag-color);
+        }
+
+        /* Section under the mouse */
+        .theme-timeline-segment.hovered {
+            filter: brightness(1.15);
         }
 
         /* -- Theme controls above the transcript -- */
@@ -714,8 +740,11 @@
         .theme-chip::before {
             content: '';
             flex-shrink: 0;
-            width: 10px;
-            height: 10px;
+            /* The box-sizing rule at the top doesn't apply to ::before -- set
+            it here, so that the size includes the border */
+            box-sizing: border-box;
+            width: 14px;
+            height: 14px;
             border: 2px solid var(--tag-color);
             border-radius: 50%;
             background: var(--tag-color);
@@ -816,7 +845,7 @@
             display: flex;
             align-items: center;
             gap: 10px;
-            margin-bottom: 0.75em;
+            margin-bottom: 1em;
             padding: 6px 14px 6px 6px;
             border: 1px solid var(--primary-color);
             border-radius: 40px;
@@ -848,10 +877,12 @@
             border-bottom: 6px solid transparent;
         }
 
-        /* Pause icon: two bars */
+        /* Pause icon: two bars, drawn as the left and right borders of an
+        empty box. Note: the box-sizing rule at the top doesn't apply to
+        ::before, so the width here is just the gap between the bars */
         #playPauseBtn.playing::before {
             margin-left: 0;
-            width: 10px;
+            width: 3px;
             height: 12px;
             border: none;
             border-left: 3px solid white;
@@ -868,14 +899,19 @@
         }
 
         #playerTrack {
+            /* Height of the seek bar, and width of the playhead (the thumb of
+            the seek bar), also used to align the theme timeline with them */
+            --track-height: 24px;
+            --thumb-width: 14px;
+
             position: relative;
             flex: 1;
-            height: 18px;
+            height: var(--track-height);
         }
 
         /* Seek bar: a range input with a transparent track over the theme
-        timeline, and a thin dark thumb as the playhead. The thumb needs
-        separate rules for Chrome/Edge/Safari (-webkit-) and Firefox (-moz-) */
+        timeline, with its thumb as the playhead. The thumb needs separate
+        rules for Chrome/Edge/Safari (-webkit-) and Firefox (-moz-) */
         #seekBar {
             -webkit-appearance: none;
             appearance: none;
@@ -902,22 +938,27 @@
             background: transparent;
         }
 
+        /* Playhead: a round knob in the primary color. The white ring keeps
+        it visible on dark theme colors */
         #seekBar::-webkit-slider-thumb {
             -webkit-appearance: none;
-            width: 4px;
-            height: 18px;
-            border-radius: 2px;
-            background: #333;
-            box-shadow: 0 0 0 1px white; /* Visible on dark theme colors too */
+            width: var(--thumb-width);
+            height: var(--thumb-width);
+            /* Chrome and Safari place the thumb at the top of the track,
+            Firefox centres it */
+            margin-top: calc((var(--track-height) - var(--thumb-width)) / 2);
+            border-radius: 50%;
+            background: var(--primary-color);
+            box-shadow: 0 0 0 2px white, 0 1px 4px rgba(0, 0, 0, 0.4);
         }
 
         #seekBar::-moz-range-thumb {
-            width: 4px;
-            height: 18px;
+            width: var(--thumb-width);
+            height: var(--thumb-width);
             border: none;
-            border-radius: 2px;
-            background: #333;
-            box-shadow: 0 0 0 1px white;
+            border-radius: 50%;
+            background: var(--primary-color);
+            box-shadow: 0 0 0 2px white, 0 1px 4px rgba(0, 0, 0, 0.4);
         }
 
         #seekBar:disabled::-webkit-slider-thumb {
@@ -926,6 +967,47 @@
 
         #seekBar:disabled::-moz-range-thumb {
             visibility: hidden;
+        }
+
+        /* -- Hover preview over the seek bar -- */
+
+        /* Line under the mouse, and a bubble above it with the time and the
+        theme section there (see updateSeekHover()) */
+        #seekHoverLine {
+            position: absolute;
+            top: 2px;
+            bottom: 2px;
+            width: 1px;
+            background: #333;
+            pointer-events: none;
+        }
+
+        #seekHoverBubble {
+            position: absolute;
+            bottom: calc(100% + 4px);
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: #333;
+            color: white;
+            font-size: small;
+            white-space: nowrap;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        #seekHoverBubble[hidden] {
+            display: none;
+        }
+
+        .seek-hover-swatch {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--tag-color);
         }
 
         .audio-wrapper {
@@ -1402,8 +1484,14 @@
                     <button type="button" id="playPauseBtn" aria-label="Play" disabled></button>
                     <span id="playerTime">0:00 / 0:00</span>
                     <div id="playerTrack">
-                        <!-- Theme sections along the recording, under the seek bar -->
-                        <div id="themeTimeline"></div>
+                        <!-- Theme sections along the recording, under the seek bar.
+                        Drawn twice: thin for the whole recording, and thicker
+                        up to the playhead -->
+                        <div id="themeTimeline" class="theme-timeline"></div>
+                        <div id="themeTimelinePlayed" class="theme-timeline"></div>
+                        <!-- Shown while the mouse is over the seek bar -->
+                        <div id="seekHoverLine" hidden></div>
+                        <div id="seekHoverBubble" hidden></div>
                         <input type="range" id="seekBar" min="0" max="0" step="1" value="0"
                                aria-label="Seek" disabled>
                     </div>
@@ -1812,9 +1900,9 @@
                 hiddenThemes: new Set(),
                 // Sections of the current recording (see findThemeSections())
                 themeSections: [],
-                // Start of the section jumped to last (ms) -- used as the
-                // current position if the audio can't be loaded
-                navPosition: 0
+                // Playback position (ms) to use if the audio can't be loaded:
+                // set by section jumps and by the seek bar
+                fallbackPosition: 0
             }
         }
 
@@ -1837,8 +1925,8 @@
             this.#state.themeSections = sections;
         }
 
-        setNavPosition = function(position) {
-            this.#state.navPosition = position;
+        setFallbackPosition = function(position) {
+            this.#state.fallbackPosition = position;
         }
 
         setCurrentRecording = function(recordingName) {
@@ -1852,7 +1940,7 @@
             this.#state.activeRecordingButton = currentButton;
             this.#state.currentTranscript = currentTranscript;
             this.#state.currentAudio = currentTranscript.filename;
-            this.#state.navPosition = 0;
+            this.#state.fallbackPosition = 0;
             this.updateAnnotationButtons()
 
             // Create a custom event
@@ -2214,7 +2302,7 @@
         updateThemes();
     }
 
-    // --- Thematicn annotaions helpers ---
+    // --- Thematic annotation helpers ---
 
     /**
      * Extracts the list of themes from an annotation
@@ -2487,12 +2575,12 @@
                 if (hasPrev) {
                     first.classList.add('theme-section-has-prev');
                     first.querySelector('.theme-section-arrow-prev').title =
-                        `Previous section: ${theme} (${i} of ${sections.length})`;
+                        `Previous section: ${describeSection(sections[i - 1])}`;
                 }
                 if (hasNext) {
                     last.classList.add('theme-section-has-next');
                     last.querySelector('.theme-section-arrow-next').title =
-                        `Next section: ${theme} (${i + 2} of ${sections.length})`;
+                        `Next section: ${describeSection(sections[i + 1])}`;
                 }
             });
         });
@@ -2628,6 +2716,17 @@
     }
 
     /**
+     * Describes a section by its theme and number, e.g. "Food (2 of 4)"
+     *
+     * @param {Object} section - section from findThemeSections()
+     * @returns {String} Description
+     */
+    function describeSection(section) {
+        const sameTheme = getThemeSectionsOf(section.theme);
+        return `${section.theme} (${sameTheme.indexOf(section) + 1} of ${sameTheme.length})`;
+    }
+
+    /**
      * Returns the sections of a theme in the current recording
      *
      * @param {String} theme - theme
@@ -2648,17 +2747,6 @@
         const hidden = store.getState().hiddenThemes;
         const shown = [...themeChips.children].filter(c => !hidden.has(c.dataset.theme));
         return shown.length === 1 ? shown[0].dataset.theme : null;
-    }
-
-    /**
-     * Returns the current position in the recording. If the audio can't be
-     * loaded, the start of the section jumped to last is used instead
-     *
-     * @returns {Number} Position in milliseconds
-     */
-    function getPlaybackPosition() {
-        return audio.readyState > 0 ? audio.currentTime * 1000
-                                    : store.getState().navPosition;
     }
 
     /**
@@ -2717,7 +2805,7 @@
      * @param {Object} section - section from findThemeSections()
      */
     function jumpToThemeSection(section) {
-        store.setNavPosition(themeSectionStart(section));
+        store.setFallbackPosition(themeSectionStart(section));
         audio.currentTime = themeSectionStart(section) / 1000;
 
         // Also scroll explicitly, in case the audio can't be loaded (and the
@@ -2747,18 +2835,24 @@
      */
     function updateThemeTimeline() {
         themeTimeline.innerHTML = '';
+        themeTimelinePlayed.innerHTML = '';
 
         const length = getRecordingLength();
-        store.getState().themeSections.forEach(section => {
+        store.getState().themeSections.forEach((section, i) => {
             const start = themeSectionStart(section);
             const end = themeSectionEnd(section);
 
             const segment = document.createElement('div');
             segment.className = 'theme-timeline-segment';
+            // Index of the section, to highlight it on hover
+            segment.dataset.section = i;
             segment.style.left = `${start / length * 100}%`;
             segment.style.width = `${(end - start) / length * 100}%`;
             segment.style.setProperty('--tag-color', themeColorMap[section.theme]);
+            // The same segment in both copies of the timeline (see
+            // #themeTimelinePlayed)
             themeTimeline.appendChild(segment);
+            themeTimelinePlayed.appendChild(segment.cloneNode());
         });
     }
 
@@ -2774,6 +2868,18 @@
         if (Number.isFinite(audio.duration)) return audio.duration * 1000;
         const buttons = store.getState().annotationButtons;
         return Math.max(0, ...buttons.map(btn => parseInt(btn.dataset.end)));
+    }
+
+    /**
+     * Returns the current position in the recording. If the audio can't be
+     * loaded, the position last set by a section jump or the seek bar is
+     * used instead
+     *
+     * @returns {Number} Position in milliseconds
+     */
+    function getPlaybackPosition() {
+        return audio.readyState > 0 ? audio.currentTime * 1000
+                                    : store.getState().fallbackPosition;
     }
 
     /**
@@ -2804,27 +2910,71 @@
         playerTime.textContent = `${formatTime(position)} / ${formatTime(length)}`;
         seekBar.max = length / 1000;
         seekBar.value = position / 1000;
+        themeTimelinePlayed.style.setProperty('--progress', length > 0 ? position / length : 0);
     }
 
     /**
-     * Shows the time and the theme section (if any) under the mouse as the
-     * tooltip of the seek bar
+     * Shows a line under the mouse on the seek bar and a bubble above it with
+     * the time and the theme section (if any) there, and highlights that
+     * section on the timeline
      *
      * @param {MouseEvent} event - mouse movement over the seek bar
      */
-    function updateSeekBarTooltip(event) {
-        const rect = seekBar.getBoundingClientRect();
-        const position = (event.clientX - rect.left) / rect.width * getRecordingLength();
-        const section = store.getState().themeSections.find(
+    function updateSeekHover(event) {
+        if (seekBar.disabled) return;
+
+        // The timeline spans exactly the range of the seek bar's thumb
+        const timelineRect = themeTimelinePlayed.getBoundingClientRect();
+        const fraction = (event.clientX - timelineRect.left) / timelineRect.width;
+        const position = Math.min(Math.max(fraction, 0), 1) * getRecordingLength();
+
+        const sections = store.getState().themeSections;
+        const section = sections.find(
             s => themeSectionStart(s) <= position && position <= themeSectionEnd(s));
 
+        seekHoverBubble.innerHTML = '';
         if (section) {
-            const sameTheme = getThemeSectionsOf(section.theme);
-            seekBar.title = `${formatTime(position)} · ${section.theme} ` +
-                `(${sameTheme.indexOf(section) + 1} of ${sameTheme.length})`;
+            const swatch = document.createElement('span');
+            swatch.className = 'seek-hover-swatch';
+            swatch.style.setProperty('--tag-color', themeColorMap[section.theme]);
+            seekHoverBubble.append(`${formatTime(position)} · `, swatch,
+                                   describeSection(section));
         } else {
-            seekBar.title = formatTime(position);
+            seekHoverBubble.append(formatTime(position));
         }
+
+        // The line follows the mouse; the bubble is kept within the track
+        const trackRect = playerTrack.getBoundingClientRect();
+        const x = event.clientX - trackRect.left;
+        seekHoverLine.hidden = false;
+        seekHoverBubble.hidden = false;
+        seekHoverLine.style.left = `${x}px`;
+        const halfBubble = seekHoverBubble.offsetWidth / 2;
+        seekHoverBubble.style.left =
+            `${Math.min(Math.max(x, halfBubble), trackRect.width - halfBubble)}px`;
+
+        highlightTimelineSection(sections.indexOf(section));
+    }
+
+    /**
+     * Hides the hover preview of the seek bar (see updateSeekHover())
+     */
+    function hideSeekHover() {
+        seekHoverLine.hidden = true;
+        seekHoverBubble.hidden = true;
+        highlightTimelineSection(-1);
+    }
+
+    /**
+     * Highlights a section in both copies of the theme timeline
+     *
+     * @param {Number} index - index of the section in themeSections, or -1
+     *   to remove the highlight
+     */
+    function highlightTimelineSection(index) {
+        playerTrack.querySelectorAll('.theme-timeline-segment').forEach(segment => {
+            segment.classList.toggle('hovered', segment.dataset.section === String(index));
+        });
     }
 
     /**
@@ -2949,14 +3099,15 @@
     themePrevBtn.addEventListener('click', () => jumpToNavSection(-1));
     themeNextBtn.addEventListener('click', () => jumpToNavSection(1));
 
-    // Keep the current section number up to date during playback
-    audio.addEventListener('timeupdate', updateThemeNav);
-
     // Audio player ----
     const playPauseBtn = document.getElementById('playPauseBtn');
     const playerTime = document.getElementById('playerTime');
     const seekBar = document.getElementById('seekBar');
     const themeTimeline = document.getElementById('themeTimeline');
+    const themeTimelinePlayed = document.getElementById('themeTimelinePlayed');
+    const playerTrack = document.getElementById('playerTrack');
+    const seekHoverLine = document.getElementById('seekHoverLine');
+    const seekHoverBubble = document.getElementById('seekHoverBubble');
 
     playPauseBtn.addEventListener('click', () => {
         if (audio.paused) {
@@ -2968,19 +3119,22 @@
 
     // Seek while the user clicks or drags the seek bar (or uses arrow keys)
     seekBar.addEventListener('input', () => {
-        const position = seekBar.value * 1000;
+        audio.currentTime = seekBar.value;
         // Also remember the position in case the audio can't be loaded
-        store.setNavPosition(position);
-        audio.currentTime = position / 1000;
+        store.setFallbackPosition(seekBar.value * 1000);
         updateThemeNav();
         updatePlayer();
     });
 
-    seekBar.addEventListener('mousemove', updateSeekBarTooltip);
+    seekBar.addEventListener('mousemove', updateSeekHover);
+    seekBar.addEventListener('mouseleave', hideSeekHover);
 
+    // Keep the player and the current section number (in the theme controls)
+    // up to date during playback
     ['play', 'pause', 'timeupdate'].forEach(event => {
         audio.addEventListener(event, updatePlayer);
     });
+    audio.addEventListener('timeupdate', updateThemeNav);
 
     // Once the audio is loaded, its duration is known -- redraw the timeline
     // and the player with it
