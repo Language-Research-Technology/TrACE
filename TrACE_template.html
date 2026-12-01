@@ -294,6 +294,23 @@
             order: 1;
         }
 
+        /* While the user focuses on some themes (see the theme chips), the
+        recordings which contain them get a colored dot per theme (see
+        updateRecordingList()) */
+        .recording-theme-dots {
+            display: inline-flex;
+            gap: 3px;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+
+        .recording-theme-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--tag-color);
+        }
+
         /* Individual annotations matching the search query*/
         .query-match-btn {
             display: inline-block;
@@ -2411,6 +2428,16 @@
     }
 
     /**
+     * Formats a number of sections, e.g. "1 section" or "3 sections"
+     *
+     * @param {Number} n - number of sections
+     * @returns {String} Formatted number
+     */
+    function formatSectionCount(n) {
+        return `${n} ${n === 1 ? 'section' : 'sections'}`;
+    }
+
+    /**
      * Picks black or white text, whichever is more legible on a given color
      *
      * @param {String} color - any valid CSS color
@@ -2505,7 +2532,7 @@
 
         // Themes with the most sections first, so the collapsed row shows
         // the most relevant ones
-        const sectionCounts = new Map(themes.map(t => [t, countThemeSpans(buttons, t)]));
+        const sectionCounts = recordingSectionCounts.get(store.getState().activeRecordingName);
         themes.sort((a, b) => sectionCounts.get(b) - sectionCounts.get(a));
 
         themes.forEach(theme => {
@@ -2516,7 +2543,7 @@
             chip.type = 'button';
             chip.className = 'theme-chip';
             chip.dataset.theme = theme;
-            chip.dataset.sections = `${n} ${n === 1 ? 'section' : 'sections'}`;
+            chip.dataset.sections = formatSectionCount(n);
             chip.style.setProperty('--tag-color', themeColorMap[theme]);
             chip.append(theme);
             chip.addEventListener('click', () => clickThemeChip(theme));
@@ -2673,6 +2700,39 @@
             : 'Show less';
     }
 
+    // --- Focused themes in the recording list ---
+
+    /**
+     * Marks the recordings in the list on the left which contain the themes
+     * the user focuses on, with a colored dot per theme (and the number of
+     * sections in the tooltip). Nothing is marked while no theme is focused
+     * on
+     */
+    function updateRecordingList() {
+        const focused = [...store.getState().focusedThemes];
+
+        fileButtons.forEach(btn => {
+            // The dots are empty elements, so the button's text stays the
+            // name of the recording (see findRecordingButton())
+            btn.querySelector('.recording-theme-dots')?.remove();
+
+            const counts = recordingSectionCounts.get(btn.textContent);
+            const present = focused.filter(t => counts.has(t));
+            btn.title =present.map(t => `${t}: ${formatSectionCount(counts.get(t))}`).join(', ');
+            if (present.length === 0) return;
+
+            const dots = document.createElement('span');
+            dots.className = 'recording-theme-dots';
+            present.forEach(theme => {
+                const dot = document.createElement('span');
+                dot.className = 'recording-theme-dot';
+                dot.style.setProperty('--tag-color', themeColorMap[theme]);
+                dots.appendChild(dot);
+            });
+            btn.appendChild(dots);
+        });
+    }
+
     // --- Theme labels and sections ---
 
     /**
@@ -2803,6 +2863,23 @@
         const primary = new Map(buttons.map(
             btn => [btn, getButtonThemes(btn).includes(theme) ? theme : '']));
         return findThemeSections(buttons, primary).length;
+    }
+
+    /**
+     * Counts the sections of each theme in a recording (see
+     * countThemeSpans()), for any recording, not only the one shown
+     *
+     * @param {Object} transcript - transcript of the recording
+     * @returns {Map} Number of sections of each theme in the recording
+     */
+    function countThemeSectionsIn(transcript) {
+        // Stand-ins for annotation buttons, which exist only for the
+        // recording shown: countThemeSpans() only needs their themes
+        const lines = [...transcript.annotations]
+            .sort((a, b) => a.start - b.start)
+            .map(ann => ({dataset: {themes: getThemes(ann).join(";")}}));
+        const themes = new Set(lines.flatMap(getButtonThemes));
+        return new Map([...themes].map(t => [t, countThemeSpans(lines, t)]));
     }
 
     /**
@@ -3252,6 +3329,15 @@
     const themeTextColorMap = Object.fromEntries(
         Object.entries(themeColorMap).map(([theme, color]) => [theme, contrastTextColor(color)])
     );
+
+    // Number of sections of each theme in each recording, by recording name
+    // (shown on the theme chips and in the recording list)
+    const recordingSectionCounts = new Map(
+        transcripts.map(t => [t.displayName, countThemeSectionsIn(t)])
+    );
+
+    // Mark the recordings with the focused themes in the recording list
+    store.addEventListener('themesChange', updateRecordingList);
 
     // Theme controls ----
     const themeControls = document.getElementById('themeControls');
