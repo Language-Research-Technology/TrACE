@@ -750,7 +750,12 @@
             background: var(--tag-color);
         }
 
+        /* The count has a minimum width, so that the "only" button which
+        covers it on hover (see .theme-chip-only) doesn't cover the theme */
         .theme-chip-count {
+            display: inline-block;
+            min-width: 2.6em;
+            text-align: right;
             color: #888;
         }
 
@@ -763,6 +768,49 @@
 
         .theme-chip[aria-pressed="false"]::before {
             background: transparent;
+        }
+
+        /* Each chip is paired with an "only" button, which shows only that
+        theme (or "all", if it already is the only one shown). The button
+        covers the right end of the chip, and is shown on hover, on keyboard
+        focus, and always on touch screens (which have no hover) */
+        .theme-chip-wrap {
+            position: relative;
+            display: inline-flex;
+        }
+
+        .theme-chip-only {
+            position: absolute;
+            /* Inside the chip's border */
+            top: 1px;
+            bottom: 1px;
+            right: 1px;
+            padding: 0 8px 0 6px;
+            border: none;
+            border-left: 1px solid #ced4da;
+            border-radius: 0 9px 9px 0;
+            background: #f1f3f5;
+            color: var(--theme-text-color);
+            font: inherit;
+            line-height: 1.2;
+            visibility: hidden;
+        }
+
+        .theme-chip-only:hover {
+            background: #e2e6ea;
+        }
+
+        /* :focus-visible -- only keyboard focus, which stays after a click
+        with the mouse, so the button would otherwise stay visible */
+        .theme-chip-wrap:hover .theme-chip-only,
+        .theme-chip-wrap:has(:focus-visible) .theme-chip-only {
+            visibility: visible;
+        }
+
+        @media (hover: none) {
+            .theme-chip-only {
+                visibility: visible;
+            }
         }
 
         /* Previous / next section buttons with the current section number,
@@ -2397,66 +2445,68 @@
      */
     function createThemeChips() {
         const buttons = store.getState().annotationButtons;
-        const counts = new Map();
-        buttons.forEach(btn => {
-            getButtonThemes(btn).forEach(t => counts.set(t, (counts.get(t) ?? 0) + 1));
-        });
+        const themes = [...new Set(buttons.flatMap(getButtonThemes))];
 
         themeChips.innerHTML = '';
 
         // Hide the whole control (and the gutter for theme labels) if
         // nothing in this recording is tagged
-        const hasThemes = counts.size > 0;
+        const hasThemes = themes.length > 0;
         annotationsDiv.classList.toggle('has-themes', hasThemes);
         themeControls.hidden = !hasThemes;
         if (!hasThemes) return;
 
-        updateThemeGutterWidth(buttons
-            .map(getButtonThemes)
-            .filter(themes => themes.length > 0));
+        // Themes with the most sections first, so the collapsed row shows
+        // the most relevant ones
+        const sectionCounts = new Map(themes.map(t => [t, countThemeSpans(buttons, t)]));
+        themes.sort((a, b) => sectionCounts.get(b) - sectionCounts.get(a));
 
-        // Most frequent themes first, so the collapsed row shows the most
-        // relevant ones
-        [...counts.entries()]
-            .sort((a, b) => b[1] - a[1])
-            .forEach(([theme, n]) => {
-                const chip = document.createElement('button');
-                chip.type = 'button';
-                chip.className = 'theme-chip';
-                chip.dataset.theme = theme;
-                chip.style.setProperty('--tag-color', themeColorMap[theme]);
-                chip.title = 'Click to show/hide this theme, double-click to ' +
-                             'show only this theme and step through its sections';
-                chip.append(theme);
+        themes.forEach(theme => {
+            const n = sectionCounts.get(theme);
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'theme-chip';
+            chip.dataset.theme = theme;
+            chip.style.setProperty('--tag-color', themeColorMap[theme]);
+            chip.title = `${theme}: ${n} ${n === 1 ? 'section' : 'sections'}. ` +
+                         'Click to show/hide this theme';
+            chip.append(theme);
+            chip.addEventListener('click', () => toggleTheme(theme));
 
-                const count = document.createElement('span');
-                count.className = 'theme-chip-count';
-                count.textContent = `(${n})`;
-                chip.appendChild(count);
+            const count = document.createElement('span');
+            count.className = 'theme-chip-count';
+            count.textContent = `(${n})`;
+            chip.appendChild(count);
 
-                chip.addEventListener('click', (e) => {
-                    if (e.altKey) {
-                        showOnlyTheme(theme);
-                        return;
-                    }
-                    // Switch the theme on or off
-                    const hidden = new Set(store.getState().hiddenThemes);
-                    if (hidden.has(theme)) {
-                        hidden.delete(theme);
-                    } else {
-                        hidden.add(theme);
-                    }
-                    store.setHiddenThemes(hidden);
-                });
+            // "only" / "all" button on top of the chip (text and tooltip are
+            // set in updateThemeChips())
+            const onlyBtn = document.createElement('button');
+            onlyBtn.type = 'button';
+            onlyBtn.className = 'theme-chip-only';
+            onlyBtn.addEventListener('click', () => showOnlyTheme(theme));
 
-                // Double click also fires two clicks before this, which
-                // cancel each other out
-                chip.addEventListener('dblclick', () => showOnlyTheme(theme));
-
-                themeChips.appendChild(chip);
-            });
+            const wrap = document.createElement('span');
+            wrap.className = 'theme-chip-wrap';
+            wrap.append(chip, onlyBtn);
+            themeChips.appendChild(wrap);
+        });
 
         updateThemeMoreBtn();
+    }
+
+    /**
+     * Switches a theme on or off
+     *
+     * @param {String} theme - theme to switch
+     */
+    function toggleTheme(theme) {
+        const hidden = new Set(store.getState().hiddenThemes);
+        if (hidden.has(theme)) {
+            hidden.delete(theme);
+        } else {
+            hidden.add(theme);
+        }
+        store.setHiddenThemes(hidden);
     }
 
     /**
@@ -2466,12 +2516,28 @@
      * @param {String} theme - theme to show
      */
     function showOnlyTheme(theme) {
-        const hidden = store.getState().hiddenThemes;
-        const chipThemes = [...themeChips.children].map(c => c.dataset.theme);
-        const isOnlyShown = !hidden.has(theme) &&
-            chipThemes.every(t => t === theme || hidden.has(t));
-
+        const shown = getShownThemes();
+        const isOnlyShown = shown.length === 1 && shown[0] === theme;
         store.setHiddenThemes(isOnlyShown ? [] : allThemes.filter(t => t !== theme));
+    }
+
+    /**
+     * Returns the themes of the current recording (the themes with a chip)
+     *
+     * @returns {String[]} Themes, in the order of the chips
+     */
+    function getChipThemes() {
+        return [...themeChips.querySelectorAll('.theme-chip')].map(c => c.dataset.theme);
+    }
+
+    /**
+     * Returns the themes of the current recording which are switched on
+     *
+     * @returns {String[]} Themes, in the order of the chips
+     */
+    function getShownThemes() {
+        const hidden = store.getState().hiddenThemes;
+        return getChipThemes().filter(t => !hidden.has(t));
     }
 
     /**
@@ -2488,16 +2554,24 @@
      * of switched off themes
      */
     function updateThemeChips() {
-        const hidden = store.getState().hiddenThemes;
-        const chips = [...themeChips.children];
-        chips.forEach(c => {
+        const shown = getShownThemes();
+
+        themeChips.querySelectorAll('.theme-chip-wrap').forEach(wrap => {
+            const [chip, onlyBtn] = wrap.children;
+            const theme = chip.dataset.theme;
             // A "pressed" chip is a theme which is shown
-            c.setAttribute('aria-pressed', !hidden.has(c.dataset.theme));
+            chip.setAttribute('aria-pressed', shown.includes(theme));
+
+            // If the theme already is the only one shown, the "only" button
+            // shows all themes again (see showOnlyTheme())
+            const isOnlyShown = shown.length === 1 && shown[0] === theme;
+            onlyBtn.textContent = isOnlyShown ? 'all' : 'only';
+            onlyBtn.title = isOnlyShown ? 'Show all themes'
+                                        : `Show only ${theme} and step through its sections`;
         });
 
-        const nHidden = chips.filter(c => hidden.has(c.dataset.theme)).length;
-        themeShowAllBtn.disabled = nHidden === 0;
-        themeHideAllBtn.disabled = nHidden === chips.length;
+        themeShowAllBtn.disabled = shown.length === getChipThemes().length;
+        themeHideAllBtn.disabled = shown.length === 0;
     }
 
     /**
@@ -2585,6 +2659,7 @@
             });
         });
 
+        updateThemeGutterWidth();
         updateThemeNav();
         updateThemeTimeline();
     }
@@ -2629,6 +2704,22 @@
     }
 
     /**
+     * Counts the sections of a theme as if it were the only theme shown.
+     * Unlike the sections on the rail, this doesn't depend on which other
+     * themes are switched on, and includes places where the theme is a
+     * secondary one
+     *
+     * @param {Element[]} buttons - annotation buttons, in order
+     * @param {String} theme - theme to count
+     * @returns {Number} Number of sections
+     */
+    function countThemeSpans(buttons, theme) {
+        const primary = new Map(buttons.map(
+            btn => [btn, getButtonThemes(btn).includes(theme) ? theme : '']));
+        return findThemeSections(buttons, primary).length;
+    }
+
+    /**
      * Measures the width of an element added to the annotations area
      *
      * @param {Element} el - element to measure (removed afterwards)
@@ -2644,27 +2735,26 @@
     }
 
     /**
-     * Sizes the area for theme labels to fit the widest row of labels in
-     * the recording. The primary theme gets up to --theme-gutter-max-width,
-     * and secondary themes get up to --theme-gutter-secondary-width on top
-     * of that. Themes switched off are included, so that the transcript
-     * doesn't shift when the user toggles themes
-     *
-     * @param {String[][]} themeLists - lists of themes of tagged annotations
+     * Sizes the area for theme labels to fit the widest row of labels shown
+     * at the moment, so it changes as themes are switched on and off. The
+     * primary theme gets up to --theme-gutter-max-width, and secondary themes
+     * get up to --theme-gutter-secondary-width on top of that. If no labels
+     * are shown, the area is closed
      */
-    function updateThemeGutterWidth(themeLists) {
-        // Theme widths when shown as the primary and as a secondary theme
-        const primaryWidths = new Map();
-        const secondaryWidths = new Map();
-        new Set(themeLists.flat()).forEach(theme => {
-            const primaryProbe = makeThemeLabel(theme);
-            primaryProbe.style.maxWidth = 'none';
-            primaryWidths.set(theme, measureInAnnotations(primaryProbe));
-
-            const secondaryProbe = makeThemeLabel(theme);
-            secondaryProbe.classList.add('theme-secondary');
-            secondaryWidths.set(theme, measureInAnnotations(secondaryProbe));
-        });
+    function updateThemeGutterWidth() {
+        // Natural width of a label (without the ellipsis), measured once per
+        // theme and style
+        const labelWidths = new Map();
+        const labelWidth = (theme, isSecondary) => {
+            const key = `${theme};${isSecondary}`;
+            if (!labelWidths.has(key)) {
+                const probe = makeThemeLabel(theme);
+                probe.style.maxWidth = 'none';
+                probe.classList.toggle('theme-secondary', isSecondary);
+                labelWidths.set(key, measureInAnnotations(probe));
+            }
+            return labelWidths.get(key);
+        };
 
         // Convert the CSS limits to pixels. 20px of the gutter are taken by
         // the rail (see .theme-labels)
@@ -2674,23 +2764,35 @@
         lengthProbe.style.width = 'var(--theme-gutter-secondary-width)';
         const maxSecondary = measureInAnnotations(lengthProbe);
 
-        const maxRowWidth = Math.max(...themeLists.map(([primary, ...secondary]) => {
-            // Any theme of the annotation can become the primary one, if
-            // the themes before it are switched off -- use the widest one
-            const widestTheme = Math.max(...[primary, ...secondary].map(t => primaryWidths.get(t)));
-            let width = Math.min(widestTheme, maxPrimary);
+        let gutterWidth = 0;
+        store.getState().annotationButtons.forEach(btn => {
+            const labels = [...btn.querySelectorAll('.theme-label')];
+            const primary = labels.find(l => l.classList.contains('theme-primary'));
+            const secondary = labels.filter(l => l.classList.contains('theme-secondary'));
+            // The primary theme is shown only at the start and the end of a
+            // section (see .theme-label.theme-primary)
+            const showsPrimary = btn.classList.contains('theme-section-start') ||
+                                 btn.classList.contains('theme-section-end');
+
+            let rowWidth = 0;
+            if (primary && showsPrimary) {
+                rowWidth += Math.min(labelWidth(primary.dataset.theme, false), maxPrimary);
+            }
             if (secondary.length > 0) {
                 // Labels in a row are separated by 3px gaps (see .theme-labels)
                 const secondaryTotal = secondary.reduce(
-                    (sum, t) => sum + secondaryWidths.get(t) + 3, 0);
-                width += Math.min(secondaryTotal, maxSecondary);
+                    (sum, l) => sum + labelWidth(l.dataset.theme, true) + 3, 0);
+                rowWidth += Math.min(secondaryTotal, maxSecondary);
             }
-            return width;
-        }));
+            if (rowWidth === 0) return;
 
-        // 26px leave room for the rail, including the section arrow nodes on
-        // it (see .theme-labels and .theme-section-arrow)
-        annotationsDiv.style.setProperty('--theme-gutter-width', `${maxRowWidth + 26}px`);
+            // Room for the rail: 20px, or 26px with section arrow nodes on it
+            // (see .theme-labels and .theme-section-has-arrows)
+            const railWidth = btn.classList.contains('theme-section-has-arrows') ? 26 : 20;
+            gutterWidth = Math.max(gutterWidth, rowWidth + railWidth);
+        });
+
+        annotationsDiv.style.setProperty('--theme-gutter-width', `${gutterWidth}px`);
     }
 
     // --- Section navigation ---
@@ -2744,9 +2846,8 @@
      *   shown
      */
     function getNavTheme() {
-        const hidden = store.getState().hiddenThemes;
-        const shown = [...themeChips.children].filter(c => !hidden.has(c.dataset.theme));
-        return shown.length === 1 ? shown[0].dataset.theme : null;
+        const shown = getShownThemes();
+        return shown.length === 1 ? shown[0] : null;
     }
 
     /**
