@@ -27,9 +27,13 @@
         // used to jump to their initial timestamp) or not.
         const clickableAnnotationNotes = false;
 
+        // Annotations can have labels, e.g. the themes or the languages of
+        // the annotations, shown next to the transcript. Below and in the
+        // code, labels are called "themes", whatever they stand for.
+
         // Name of the annotation field holding its theme(s). Several themes
         // can be separated by ";". Annotations without it get no theme.
-        const annThemeField = "THEME";
+        const annThemeField = "label";
 
         // Annotations with the same theme are shown as one section even if
         // there are annotations without themes between them (e.g.,
@@ -41,8 +45,9 @@
         // Themes not listed here get colors from the default palette.
         const fixedThemeColors = {};
 
-        // This is the heading of the theme controls above the transcript
-        const themeControlsHeading = "Theme labels:";
+        // This is the heading of the theme controls above the transcript --
+        // e.g. "Themes:" or "Languages:", depending on what the labels are
+        const themeControlsHeading = "Labels:";
 
         const licenceHTML = ``
         const helpHTML = ``;
@@ -378,6 +383,10 @@
 
         /* --- THEMATIC ANNOTATIONS --- */
 
+        /* "Themes" are labels of annotations, whatever they stand for (e.g.
+        themes or languages); "theme" is just their name in the code, while
+        the interface calls them "labels" (see the template variables) */
+
         /* Colors of individual themes are set from JavaScript as --tag-color
         (and --tag-text-color for text on top of it). They are called "tag"
         rather than "theme" to avoid confusion with --theme-text-color and
@@ -554,7 +563,7 @@
 
         /* Themes which are not shown (hidden by the user, or not focused on
         while the user focuses on other themes) */
-        .theme-label.theme-hidden {
+        .theme-label.theme-not-shown {
             display: none;
         }
 
@@ -813,6 +822,9 @@
         after it. It is filled while all themes are shown, and outlined (a
         reset button) otherwise */
         .theme-chip-all {
+            /* Its "theme color" is the primary color (used by the rules for
+            the chips of themes focused on) */
+            --tag-color: var(--primary-color);
             margin-right: 6px;
             border-color: var(--primary-color);
             color: var(--theme-text-color);
@@ -828,7 +840,6 @@
         }
 
         .theme-chip-all[aria-pressed="true"] {
-            border-color: var(--primary-color);
             background: var(--primary-color);
             color: white;
         }
@@ -896,7 +907,6 @@
         /* Previous / next section buttons with the current section number,
         for stepping through the sections of the shown themes */
         #themeNav {
-            --tag-color: var(--primary-color);
             margin-top: 7px; /* Align with the first row of chips */
             display: flex;
             align-items: center;
@@ -912,12 +922,12 @@
             line-height: 1.2;
             color: #333;
             background: white;
-            border: 1px solid var(--tag-color);
+            border: 1px solid var(--primary-color);
             border-radius: 4px;
         }
 
         .theme-nav-btn:hover:not(:disabled) {
-            background: color-mix(in srgb, var(--tag-color) 15%, white);
+            background: color-mix(in srgb, var(--primary-color) 15%, white);
         }
 
         .theme-nav-btn:disabled {
@@ -1618,9 +1628,9 @@
                 <button type="button" id="themeMoreBtn" class="theme-controls-link"></button>
                 <!-- Stepping through the sections of the shown themes -->
                 <span id="themeNav" hidden>
-                    <button id="themePrevBtn" class="theme-nav-btn" title="Previous section">&#9664;</button>
+                    <button type="button" id="themePrevBtn" class="theme-nav-btn" title="Previous section">&#9664;</button>
                     <span id="themeNavPos" title="Current section"></span>
-                    <button id="themeNextBtn" class="theme-nav-btn" title="Next section">&#9654;</button>
+                    <button type="button" id="themeNextBtn" class="theme-nav-btn" title="Next section">&#9654;</button>
                 </span>
             </div>
         </div>
@@ -2417,6 +2427,10 @@
 
     // --- Thematic annotation helpers ---
 
+    // "Themes" are labels of annotations, whatever they stand for (e.g.
+    // themes or languages); "theme" is just their name in the code, while
+    // the interface calls them "labels" (see the template variables)
+
     /**
      * Extracts the list of themes from an annotation
      *
@@ -2515,8 +2529,8 @@
     // --- Theme chips ---
 
     /**
-     * Creates theme chips for the themes in the current recording, and sizes
-     * the area for theme labels
+     * Creates the "All" chip and a chip for each theme in the current
+     * recording (their state is set in updateThemeChips())
      */
     function createThemeChips() {
         const buttons = store.getState().annotationButtons;
@@ -2597,10 +2611,9 @@
         if (hiddenThemes.has(theme)) {
             // While the user focuses on some themes, the theme is also added
             // to them -- otherwise it would stay out of sight
-            const hasFocus = getChipThemes().some(t => focusedThemes.has(t));
             store.setThemeChoices({
                 hidden: [...hiddenThemes].filter(t => t !== theme),
-                focused: hasFocus ? [...focusedThemes, theme] : focusedThemes
+                focused: isFocusActive() ? [...focusedThemes, theme] : focusedThemes
             });
             return;
         }
@@ -2652,12 +2665,24 @@
     }
 
     /**
-     * Updates chips and labels, when a recording is loaded or the themes
-     * hidden or focused on have changed
+     * Tells whether the user focuses on any of the themes of the current
+     * recording (themes focused on in other recordings don't count)
+     *
+     * @returns {Boolean} Whether a focus is active
+     */
+    function isFocusActive() {
+        const focusedThemes = store.getState().focusedThemes;
+        return getChipThemes().some(t => focusedThemes.has(t));
+    }
+
+    /**
+     * Updates chips, labels and the recording list, when a recording is
+     * loaded or the themes hidden or focused on have changed
      */
     function updateThemes() {
         updateThemeChips();
         updateThemeLabels();
+        updateRecordingList();
     }
 
     /**
@@ -2670,14 +2695,14 @@
         const {hiddenThemes, focusedThemes} = store.getState();
         // Themes focused on or hidden, but which don't occur in this
         // recording, don't count
-        const hasFocus = getChipThemes().some(t => focusedThemes.has(t));
+        const hasFocus = isFocusActive();
         const hasHidden = getChipThemes().some(t => hiddenThemes.has(t));
 
         const allChip = themeChips.querySelector('.theme-chip-all');
         const allShown = !hasFocus && !hasHidden;
         allChip.setAttribute('aria-pressed', allShown);
-        allChip.title = allShown ? 'All themes are shown. Click to hide them all'
-                                 : 'Show all themes again';
+        allChip.title = allShown ? 'All labels are shown. Click to hide them all'
+                                 : 'Show all labels again';
         themeChips.classList.toggle('has-focus', hasFocus);
 
         themeChips.querySelectorAll('.theme-chip-wrap').forEach(wrap => {
@@ -2778,7 +2803,7 @@
 
             btn.querySelectorAll('.theme-label').forEach(label => {
                 const theme = label.dataset.theme;
-                label.classList.toggle('theme-hidden', !shown.has(theme));
+                label.classList.toggle('theme-not-shown', !shown.has(theme));
                 label.classList.toggle('theme-primary', theme === primaryTheme);
                 label.classList.toggle('theme-secondary',
                                        shown.has(theme) && theme !== primaryTheme);
@@ -2872,14 +2897,14 @@
     /**
      * Counts the sections of a theme as if it were the only theme shown.
      * Unlike the sections on the rail, this doesn't depend on which other
-     * themes are switched on, and includes places where the theme is a
-     * secondary one
+     * themes are shown, and includes places where the theme is a secondary
+     * one
      *
      * @param {Element[]} buttons - annotation buttons, in order
      * @param {String} theme - theme to count
      * @returns {Number} Number of sections
      */
-    function countThemeSpans(buttons, theme) {
+    function countSectionsOfTheme(buttons, theme) {
         const primary = new Map(buttons.map(
             btn => [btn, getButtonThemes(btn).includes(theme) ? theme : '']));
         return findThemeSections(buttons, primary).length;
@@ -2887,19 +2912,19 @@
 
     /**
      * Counts the sections of each theme in a recording (see
-     * countThemeSpans()), for any recording, not only the one shown
+     * countSectionsOfTheme()), for any recording, not only the one shown
      *
      * @param {Object} transcript - transcript of the recording
      * @returns {Map} Number of sections of each theme in the recording
      */
-    function countThemeSectionsIn(transcript) {
+    function countSectionsPerTheme(transcript) {
         // Stand-ins for annotation buttons, which exist only for the
-        // recording shown: countThemeSpans() only needs their themes
+        // recording shown: countSectionsOfTheme() only needs their themes
         const lines = [...transcript.annotations]
             .sort((a, b) => a.start - b.start)
             .map(ann => ({dataset: {themes: getThemes(ann).join(";")}}));
         const themes = new Set(lines.flatMap(getButtonThemes));
-        return new Map([...themes].map(t => [t, countThemeSpans(lines, t)]));
+        return new Map([...themes].map(t => [t, countSectionsOfTheme(lines, t)]));
     }
 
     /**
@@ -3074,8 +3099,9 @@
      * @param {Object} section - section from findThemeSections()
      */
     function jumpToThemeSection(section) {
-        store.setFallbackPosition(themeSectionStart(section));
-        audio.currentTime = themeSectionStart(section) / 1000;
+        const start = themeSectionStart(section);
+        store.setFallbackPosition(start);
+        audio.currentTime = start / 1000;
 
         // Also scroll explicitly, in case the audio can't be loaded (and the
         // 'seeked' event doesn't fire)
@@ -3353,11 +3379,8 @@
     // Number of sections of each theme in each recording, by recording name
     // (shown on the theme chips and in the recording list)
     const recordingSectionCounts = new Map(
-        transcripts.map(t => [t.displayName, countThemeSectionsIn(t)])
+        transcripts.map(t => [t.displayName, countSectionsPerTheme(t)])
     );
-
-    // Mark the recordings with the focused themes in the recording list
-    store.addEventListener('themesChange', updateRecordingList);
 
     // Theme controls ----
     const themeControls = document.getElementById('themeControls');
