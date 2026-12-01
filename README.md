@@ -138,6 +138,42 @@ an example):
 Each logo needs either an *image* or a *text* value. Logos are embedded 
 into the HTML file, so they don't need to be copied together with it.
 
+### Annotation labels
+
+Annotations can have labels, e.g. the themes discussed or the languages used
+(see the *label* field in [transcripts.js](#transcriptsjs)). Labels are shown
+to the left of the transcript: consecutive annotations with the same label 
+form a section, marked by a colored bracket with the label at its start and 
+end. Above the transcript, there is a chip for each label of the recording:
+
++ Click a label's chip to focus on it: only the labels focused on are shown, in
+    the transcript and in the audio player. Click more chips to focus on more 
+    labels, and click a chip again to stop focusing on it.
++ Hover over a chip and click the small "×" to hide that label, e.g. to 
+    declutter the overview. Click a hidden label's chip to show it again.
++ "All" shows all labels again. If all labels are shown already, it hides 
+    them all.
++ The arrows next to the chips step through the sections of the labels shown;
+    the arrows on the brackets jump to the previous / next section with the 
+    same label.
+
+While labels are focused on, the recordings which contain them are marked with
+colored dots in the list of recordings.
+
+`make_trace.pyz` doesn't add labels to the data yet. The labels' settings
+can be changed in the TEMPLATE VARIABLES section at the top of the TrACE page
+(`make_trace.pyz` doesn't overwrite a page edited by hand, unless asked to):
+
++ `annThemeField` -- name of the annotation field with the labels (default: 
+    `label`)
++ `themeControlsHeading` -- heading of the chips (default: `Labels:`), e.g. 
+    `Themes:` or `Languages:`
++ `themeSectionMaxGap` -- how many annotations without labels (e.g. questions
+    of the interviewer) can be between two annotations with the same label, so
+    that they still form one section (default: 2)
++ `fixedThemeColors` -- colors for specific labels, e.g. `{"Work": "#4e79a7"}`;
+    other labels get colors automatically
+
 ## Technical details
 
 ### Data structure
@@ -192,6 +228,9 @@ following fields:
     + *content* -- annotation text
     + *start* -- start timestamp in milliseconds
     + *end* -- end timestamp in milliseconds
+    + *label* (optional) -- label(s) of the annotation, e.g. its theme; 
+        several labels can be separated by ";" (see 
+        [Annotation labels](#annotation-labels))
 
 <details>
 <summary><b>Show example</b></summary>
