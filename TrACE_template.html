@@ -295,13 +295,22 @@
         }
 
         /* While the user focuses on some themes (see the theme chips), the
-        recordings which contain them get a colored dot per theme (see
-        updateRecordingList()) */
+        recordings which contain them get a colored dot per theme at their
+        right edge (see updateRecordingList()). Each theme has a fixed slot,
+        so that the dots form a column per theme down the list */
         .recording-theme-dots {
-            display: inline-flex;
+            display: flex;
+            align-items: center;
             gap: 3px;
-            margin-left: 8px;
-            vertical-align: middle;
+            height: 1.2em; /* One line of text, to centre the dots on it */
+            padding-left: 8px;
+            /* At the right edge: floated in the recording buttons, which
+            are inline-blocks -- except for the active one, which is a flex
+            container, where floats don't apply: there, the dots are moved
+            to the end and pushed to the right */
+            float: right;
+            order: 1;
+            margin-left: auto;
         }
 
         .recording-theme-dot {
@@ -309,6 +318,11 @@
             height: 8px;
             border-radius: 50%;
             background: var(--tag-color);
+        }
+
+        /* Slot of a focused theme which the recording doesn't contain */
+        .recording-theme-dot.absent {
+            visibility: hidden;
         }
 
         /* Individual annotations matching the search query*/
@@ -2704,9 +2718,9 @@
 
     /**
      * Marks the recordings in the list on the left which contain the themes
-     * the user focuses on, with a colored dot per theme (and the number of
-     * sections in the tooltip). Nothing is marked while no theme is focused
-     * on
+     * the user focuses on, with colored dots at the right edge, one slot per
+     * focused theme (and the number of sections in the tooltip). Nothing is
+     * marked while no theme is focused on
      */
     function updateRecordingList() {
         const focused = [...store.getState().focusedThemes];
@@ -2718,18 +2732,24 @@
 
             const counts = recordingSectionCounts.get(btn.textContent);
             const present = focused.filter(t => counts.has(t));
-            btn.title =present.map(t => `${t}: ${formatSectionCount(counts.get(t))}`).join(', ');
+            btn.title = present.map(t => `${t}: ${formatSectionCount(counts.get(t))}`).join(', ');
             if (present.length === 0) return;
 
+            // A slot for every focused theme, in the same order in every
+            // recording, so that each theme has its own column; the slots of
+            // themes which the recording doesn't contain stay empty
             const dots = document.createElement('span');
             dots.className = 'recording-theme-dots';
-            present.forEach(theme => {
+            focused.forEach(theme => {
                 const dot = document.createElement('span');
                 dot.className = 'recording-theme-dot';
+                dot.classList.toggle('absent', !counts.has(theme));
                 dot.style.setProperty('--tag-color', themeColorMap[theme]);
                 dots.appendChild(dot);
             });
-            btn.appendChild(dots);
+            // Before the name, as a right float has to come first to stay on
+            // the same line (see .recording-theme-dots)
+            btn.prepend(dots);
         });
     }
 
