@@ -118,8 +118,11 @@ def extract_elan_speakers(input_file, ann_note_tier = ""):
     """
     Extract speakers from an ELAN file
 
-    For now, speakers are equated with Elan tiers, with the exception that
-    notes tier (whose name can be specified in `ann_note_tier` argument) is
+    The function first tries to see if the tier has Participant attribute;
+    if it does, it returns that. If it doesn't, the function falls back to the
+    tier name.
+
+    Notes tier (whose name can be specified in `ann_note_tier` argument) is
     excluded from this list.
 
     Args:
@@ -134,22 +137,26 @@ def extract_elan_speakers(input_file, ann_note_tier = ""):
     root = tree.getroot()
 
     tiers = root.findall('TIER')
+    participants = [t.attrib.get('PARTICIPANT') for t in tiers]
     tier_ids = [t.attrib.get('TIER_ID', 'UNKNOWN') for t in tiers]
 
-    speaker_tiers = []
+    speakers = []
 
-    for tier_id in tier_ids:
+    for i in range(len(tier_ids)):
 
         # Do not include notes tier in the list
-        if tier_id == ann_note_tier:
+        if tier_ids[i] == ann_note_tier:
             continue
-
-        speaker_tiers.append(tier_id)
+        
+        if participants[i] is not None:
+            speakers.append(participants[i])
+        else:
+            speakers.append(tier_ids[i])
 
     logger.info(f"\tELAN file: {Path(input_file).name}")
-    logger.info(f"\t\tSpeaker tiers: {', '.join(speaker_tiers)}")
+    logger.info(f"\t\tSpeakers: {', '.join(speakers)}")
 
-    return(speaker_tiers)
+    return(speakers)
 
 
 def create_transcripts_record(audio_file, elan_file, display_name,
