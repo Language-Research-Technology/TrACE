@@ -521,7 +521,8 @@
             content: '+ ';
         }
 
-        /* Themes switched off in the theme controls */
+        /* Themes which are not shown (hidden by the user, or not focused on
+        while the user focuses on other themes) */
         .theme-label.theme-hidden {
             display: none;
         }
@@ -693,7 +694,7 @@
             color: var(--theme-text-color);
             white-space: nowrap;
             /* Align with the text in the chips */
-            padding-top: 3px;
+            padding-top: 9px;
         }
 
         #themeChips {
@@ -701,13 +702,16 @@
             display: flex;
             flex-wrap: wrap;
             gap: 4px 6px;
+            /* Room for the "hide" badges sticking out of the chips (see
+            .theme-chip-hide), which would otherwise be cut off */
+            padding: 6px 6px 0 0;
             font-size: small;
             overflow: hidden;
         }
 
         /* Roughly one row of chips -- tweak if chip padding changes */
         #themeControls.collapsed #themeChips {
-            max-height: calc(1.2em + 8px);
+            max-height: calc(1.2em + 14px);
         }
 
         #themeControls:not(.collapsed) #themeChips {
@@ -750,72 +754,119 @@
             background: var(--tag-color);
         }
 
-        /* The count has a minimum width, so that the "only" button which
-        covers it on hover (see .theme-chip-only) doesn't cover the theme */
         .theme-chip-count {
-            display: inline-block;
-            min-width: 2.6em;
-            text-align: right;
             color: #888;
         }
 
-        /* Switched off themes (aria-pressed="false" also tells screen readers
-        that the toggle is off): hollow swatch, greyed out text. Sizes stay
-        the same, so that the chip doesn't change dimensions when toggled */
-        .theme-chip[aria-pressed="false"] {
+        /* Chips of the themes focused on (aria-pressed="true" also tells
+        screen readers that the toggle is on): tinted with the theme color */
+        .theme-chip[aria-pressed="true"] {
+            background: color-mix(in srgb, var(--tag-color) 18%, white);
+            border-color: var(--tag-color);
+        }
+
+        /* While the user focuses on some themes, the chips of the other
+        themes are greyed out, as their labels aren't shown */
+        #themeChips.has-focus .theme-chip:not(.theme-chip-all)[aria-pressed="false"] {
             color: #999;
         }
 
-        .theme-chip[aria-pressed="false"]::before {
-            background: transparent;
+        #themeChips.has-focus .theme-chip:not(.theme-chip-all)[aria-pressed="false"]::before {
+            opacity: 0.4;
         }
 
-        /* Each chip is paired with an "only" button, which shows only that
-        theme (or "all", if it already is the only one shown). The button
-        covers the right end of the chip, and is shown on hover, on keyboard
-        focus, and always on touch screens (which have no hover) */
+        /* "All" chip at the start of the row: shows all themes again (no
+        theme focused on, none hidden), or hides them all if they are all
+        shown already. It stands apart from the theme chips as the control
+        over all of them: in the primary color, bold, and with some space
+        after it. It is filled while all themes are shown, and outlined (a
+        reset button) otherwise */
+        .theme-chip-all {
+            margin-right: 6px;
+            border-color: var(--primary-color);
+            color: var(--theme-text-color);
+            font-weight: bold;
+        }
+
+        .theme-chip-all::before {
+            display: none; /* No color swatch */
+        }
+
+        .theme-chip-all:hover {
+            background: color-mix(in srgb, var(--primary-color) 12%, white);
+        }
+
+        .theme-chip-all[aria-pressed="true"] {
+            border-color: var(--primary-color);
+            background: var(--primary-color);
+            color: white;
+        }
+
+        /* Each theme chip is paired with a small round "hide" badge on its
+        top-right corner, shown on hover, on keyboard focus, and always on
+        touch screens (which have no hover) */
         .theme-chip-wrap {
             position: relative;
             display: inline-flex;
         }
 
-        .theme-chip-only {
+        .theme-chip-hide {
             position: absolute;
-            /* Inside the chip's border */
-            top: 1px;
-            bottom: 1px;
-            right: 1px;
-            padding: 0 8px 0 6px;
+            top: -6px;
+            right: -6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            padding: 0;
             border: none;
-            border-left: 1px solid #ced4da;
-            border-radius: 0 9px 9px 0;
-            background: #f1f3f5;
-            color: var(--theme-text-color);
-            font: inherit;
-            line-height: 1.2;
+            border-radius: 50%;
+            background: #868e96;
+            color: white;
+            font-size: 11px;
+            line-height: 1;
             visibility: hidden;
         }
 
-        .theme-chip-only:hover {
-            background: #e2e6ea;
+        .theme-chip-hide:hover {
+            background: #495057;
         }
 
         /* :focus-visible -- only keyboard focus, which stays after a click
-        with the mouse, so the button would otherwise stay visible */
-        .theme-chip-wrap:hover .theme-chip-only,
-        .theme-chip-wrap:has(:focus-visible) .theme-chip-only {
+        with the mouse, so the badge would otherwise stay visible */
+        .theme-chip-wrap:hover .theme-chip-hide,
+        .theme-chip-wrap:has(:focus-visible) .theme-chip-hide {
             visibility: visible;
         }
 
         @media (hover: none) {
-            .theme-chip-only {
+            .theme-chip-hide {
                 visibility: visible;
             }
         }
 
+        /* Themes hidden by the user: greyed out, with a dashed outline and a
+        hollow swatch. Clicking the chip shows the theme again, so the
+        "hide" badge isn't needed */
+        .theme-chip-wrap.theme-hidden-by-user .theme-chip {
+            border-style: dashed;
+            color: #999;
+        }
+
+        .theme-chip-wrap.theme-hidden-by-user .theme-chip::before {
+            background: transparent;
+        }
+
+        .theme-chip-wrap.theme-hidden-by-user .theme-chip-hide {
+            display: none;
+        }
+
         /* Previous / next section buttons with the current section number,
-        shown when only one theme is shown */
+        for stepping through the sections of the shown themes */
         #themeNav {
+            --tag-color: var(--primary-color);
+            margin-top: 7px; /* Align with the first row of chips */
             display: flex;
             align-items: center;
             gap: 4px;
@@ -842,20 +893,11 @@
             border-color: #ccc;
         }
 
-        /* "+N more" / "Show less", "Show all" and "Hide all" links */
-        .theme-controls-actions {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-end;
-        }
-
-        #themeShowAllBtn {
-            margin-right: 6px;
-        }
-
-        /* Buttons styled as links */
+        /* "+N more" / "Show less" button, styled as a link */
         .theme-controls-link {
             padding: 0;
+            /* Align with the text in the chips */
+            margin-top: 9px;
             border: none;
             background: none;
             font: inherit;
@@ -864,14 +906,8 @@
             white-space: nowrap;
         }
 
-        .theme-controls-link:hover:not(:disabled) {
+        .theme-controls-link:hover {
             text-decoration: underline;
-        }
-
-        /* Show all / Hide all, when there is nothing to show or hide */
-        .theme-controls-link:disabled {
-            background: none;
-            color: #aaa;
         }
 
         /* --- AUDIO PLAYER --- */
@@ -1548,19 +1584,13 @@
             <div id="themeControls" class="collapsed" hidden>
                 <span id="themeControlsHeading"></span>
                 <div id="themeChips"></div>
-                <!-- Stepping through sections, shown when only one theme is shown -->
+                <button type="button" id="themeMoreBtn" class="theme-controls-link"></button>
+                <!-- Stepping through the sections of the shown themes -->
                 <span id="themeNav" hidden>
                     <button id="themePrevBtn" class="theme-nav-btn" title="Previous section">&#9664;</button>
                     <span id="themeNavPos" title="Current section"></span>
                     <button id="themeNextBtn" class="theme-nav-btn" title="Next section">&#9654;</button>
                 </span>
-                <div class="theme-controls-actions">
-                    <button type="button" id="themeMoreBtn" class="theme-controls-link"></button>
-                    <span>
-                        <button type="button" id="themeShowAllBtn" class="theme-controls-link">Show all</button>
-                        <button type="button" id="themeHideAllBtn" class="theme-controls-link">Hide all</button>
-                    </span>
-                </div>
             </div>
         </div>
 
@@ -1944,8 +1974,11 @@
                 currentTranscript: null,
                 currentAudio: null,
                 annotationButtons: [],
-                // Themes switched off by the user (kept across recordings)
+                // Themes hidden by the user, e.g. to declutter the overview,
+                // and themes the user focuses on -- if any, only these are
+                // shown (both kept across recordings)
                 hiddenThemes: new Set(),
+                focusedThemes: new Set(),
                 // Sections of the current recording (see findThemeSections())
                 themeSections: [],
                 // Playback position (ms) to use if the audio can't be loaded:
@@ -1958,10 +1991,11 @@
             return this.#state
         }
 
-        // Switch off the given themes (and switch on all others), and notify
-        // listeners so that theme chips and labels can be updated
-        setHiddenThemes = function(themes) {
-            this.#state.hiddenThemes = new Set(themes);
+        // Set the themes hidden by the user and / or the themes focused on,
+        // and notify listeners so that theme chips and labels can be updated
+        setThemeChoices = function({hidden, focused}) {
+            if (hidden !== undefined) this.#state.hiddenThemes = new Set(hidden);
+            if (focused !== undefined) this.#state.focusedThemes = new Set(focused);
 
             const event = new CustomEvent('themesChange', {
                 detail: this.getState()
@@ -2034,7 +2068,7 @@
 
                 // Themes (if provided in the data). Rails and the visibility
                 // of individual labels are set in updateThemeLabels(),
-                // depending on the themes switched off by the user and the
+                // depending on the themes shown (see getShownThemes()) and the
                 // position within a section of annotations with the same theme
                 const themes = getThemes(ann);
                 btn.dataset.themes = themes.join(";");
@@ -2456,6 +2490,19 @@
         themeControls.hidden = !hasThemes;
         if (!hasThemes) return;
 
+        // "All" chip: back to all themes (see updateThemeChips())
+        const allChip = document.createElement('button');
+        allChip.type = 'button';
+        allChip.className = 'theme-chip theme-chip-all';
+        allChip.textContent = 'All';
+        allChip.addEventListener('click', () => {
+            // If all themes are shown already, hide them all instead -- e.g.
+            // for users not interested in themes at all
+            const allShown = allChip.getAttribute('aria-pressed') === 'true';
+            store.setThemeChoices({hidden: allShown ? allThemes : [], focused: []});
+        });
+        themeChips.appendChild(allChip);
+
         // Themes with the most sections first, so the collapsed row shows
         // the most relevant ones
         const sectionCounts = new Map(themes.map(t => [t, countThemeSpans(buttons, t)]));
@@ -2463,31 +2510,34 @@
 
         themes.forEach(theme => {
             const n = sectionCounts.get(theme);
+            // The tooltip depends on the state of the chip and is set in
+            // updateThemeChips()
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'theme-chip';
             chip.dataset.theme = theme;
+            chip.dataset.sections = `${n} ${n === 1 ? 'section' : 'sections'}`;
             chip.style.setProperty('--tag-color', themeColorMap[theme]);
-            chip.title = `${theme}: ${n} ${n === 1 ? 'section' : 'sections'}. ` +
-                         'Click to show/hide this theme';
             chip.append(theme);
-            chip.addEventListener('click', () => toggleTheme(theme));
+            chip.addEventListener('click', () => clickThemeChip(theme));
 
             const count = document.createElement('span');
             count.className = 'theme-chip-count';
             count.textContent = `(${n})`;
             chip.appendChild(count);
 
-            // "only" / "all" button on top of the chip (text and tooltip are
-            // set in updateThemeChips())
-            const onlyBtn = document.createElement('button');
-            onlyBtn.type = 'button';
-            onlyBtn.className = 'theme-chip-only';
-            onlyBtn.addEventListener('click', () => showOnlyTheme(theme));
+            // "Hide" badge on the chip's corner
+            const hideBtn = document.createElement('button');
+            hideBtn.type = 'button';
+            hideBtn.className = 'theme-chip-hide';
+            hideBtn.innerHTML = '&times;';
+            hideBtn.title = `Hide ${theme}`;
+            hideBtn.setAttribute('aria-label', hideBtn.title);
+            hideBtn.addEventListener('click', () => hideTheme(theme));
 
             const wrap = document.createElement('span');
             wrap.className = 'theme-chip-wrap';
-            wrap.append(chip, onlyBtn);
+            wrap.append(chip, hideBtn);
             themeChips.appendChild(wrap);
         });
 
@@ -2495,30 +2545,45 @@
     }
 
     /**
-     * Switches a theme on or off
+     * Handles a click on a theme chip: a theme hidden by the user is shown
+     * again; any other theme is added to or removed from the themes focused
+     * on
      *
-     * @param {String} theme - theme to switch
+     * @param {String} theme - theme of the chip
      */
-    function toggleTheme(theme) {
-        const hidden = new Set(store.getState().hiddenThemes);
-        if (hidden.has(theme)) {
-            hidden.delete(theme);
-        } else {
-            hidden.add(theme);
+    function clickThemeChip(theme) {
+        const {hiddenThemes, focusedThemes} = store.getState();
+        if (hiddenThemes.has(theme)) {
+            // While the user focuses on some themes, the theme is also added
+            // to them -- otherwise it would stay out of sight
+            const hasFocus = getChipThemes().some(t => focusedThemes.has(t));
+            store.setThemeChoices({
+                hidden: [...hiddenThemes].filter(t => t !== theme),
+                focused: hasFocus ? [...focusedThemes, theme] : focusedThemes
+            });
+            return;
         }
-        store.setHiddenThemes(hidden);
+
+        const focused = new Set(focusedThemes);
+        if (focused.has(theme)) {
+            focused.delete(theme);
+        } else {
+            focused.add(theme);
+        }
+        store.setThemeChoices({focused});
     }
 
     /**
-     * Switches off all themes except the given one. If it is already the
-     * only theme shown in the current recording, shows all themes instead
+     * Hides a theme (it is also no longer focused on)
      *
-     * @param {String} theme - theme to show
+     * @param {String} theme - theme to hide
      */
-    function showOnlyTheme(theme) {
-        const shown = getShownThemes();
-        const isOnlyShown = shown.length === 1 && shown[0] === theme;
-        store.setHiddenThemes(isOnlyShown ? [] : allThemes.filter(t => t !== theme));
+    function hideTheme(theme) {
+        const {hiddenThemes, focusedThemes} = store.getState();
+        store.setThemeChoices({
+            hidden: [...hiddenThemes, theme],
+            focused: [...focusedThemes].filter(t => t !== theme)
+        });
     }
 
     /**
@@ -2527,22 +2592,27 @@
      * @returns {String[]} Themes, in the order of the chips
      */
     function getChipThemes() {
-        return [...themeChips.querySelectorAll('.theme-chip')].map(c => c.dataset.theme);
+        return [...themeChips.querySelectorAll('.theme-chip:not(.theme-chip-all)')]
+            .map(c => c.dataset.theme);
     }
 
     /**
-     * Returns the themes of the current recording which are switched on
+     * Returns the themes of the current recording which are shown: all
+     * themes except the ones hidden by the user -- or, if the user focuses
+     * on some of the themes, only those
      *
-     * @returns {String[]} Themes, in the order of the chips
+     * @returns {Set} Themes shown
      */
     function getShownThemes() {
-        const hidden = store.getState().hiddenThemes;
-        return getChipThemes().filter(t => !hidden.has(t));
+        const {hiddenThemes, focusedThemes} = store.getState();
+        const themes = getChipThemes().filter(t => !hiddenThemes.has(t));
+        const focused = themes.filter(t => focusedThemes.has(t));
+        return new Set(focused.length > 0 ? focused : themes);
     }
 
     /**
-     * Updates chips and labels, when a recording is loaded or the set of
-     * switched off themes changed
+     * Updates chips and labels, when a recording is loaded or the themes
+     * hidden or focused on have changed
      */
     function updateThemes() {
         updateThemeChips();
@@ -2550,28 +2620,43 @@
     }
 
     /**
-     * Updates chip states and the Show all / Hide all links to match the set
-     * of switched off themes
+     * Updates the state and the tooltips of the chips
      */
     function updateThemeChips() {
-        const shown = getShownThemes();
+        // A recording without themes has no chips (see createThemeChips())
+        if (themeControls.hidden) return;
+
+        const {hiddenThemes, focusedThemes} = store.getState();
+        // Themes focused on or hidden, but which don't occur in this
+        // recording, don't count
+        const hasFocus = getChipThemes().some(t => focusedThemes.has(t));
+        const hasHidden = getChipThemes().some(t => hiddenThemes.has(t));
+
+        const allChip = themeChips.querySelector('.theme-chip-all');
+        const allShown = !hasFocus && !hasHidden;
+        allChip.setAttribute('aria-pressed', allShown);
+        allChip.title = allShown ? 'All themes are shown. Click to hide them all'
+                                 : 'Show all themes again';
+        themeChips.classList.toggle('has-focus', hasFocus);
 
         themeChips.querySelectorAll('.theme-chip-wrap').forEach(wrap => {
-            const [chip, onlyBtn] = wrap.children;
+            const chip = wrap.querySelector('.theme-chip');
             const theme = chip.dataset.theme;
-            // A "pressed" chip is a theme which is shown
-            chip.setAttribute('aria-pressed', shown.includes(theme));
+            const isHidden = hiddenThemes.has(theme);
+            const isFocused = focusedThemes.has(theme);
 
-            // If the theme already is the only one shown, the "only" button
-            // shows all themes again (see showOnlyTheme())
-            const isOnlyShown = shown.length === 1 && shown[0] === theme;
-            onlyBtn.textContent = isOnlyShown ? 'all' : 'only';
-            onlyBtn.title = isOnlyShown ? 'Show all themes'
-                                        : `Show only ${theme} and step through its sections`;
+            // A "pressed" chip is a theme focused on
+            chip.setAttribute('aria-pressed', isFocused);
+            wrap.classList.toggle('theme-hidden-by-user', isHidden);
+
+            if (isHidden) {
+                chip.title = `${theme} is hidden. Click to show it again`;
+            } else if (isFocused) {
+                chip.title = `${theme}: ${chip.dataset.sections}. Click to stop focusing on it`;
+            } else {
+                chip.title = `${theme}: ${chip.dataset.sections}. Click to focus on it`;
+            }
         });
-
-        themeShowAllBtn.disabled = shown.length === getChipThemes().length;
-        themeHideAllBtn.disabled = shown.length === 0;
     }
 
     /**
@@ -2592,13 +2677,14 @@
 
     /**
      * Updates theme rails and labels. The primary theme of an annotation is
-     * its first theme not switched off by the user; consecutive annotations
-     * with the same primary theme form a section, which gets a rail, labels
-     * at its start and end, and arrows to the previous / next section of the
-     * same theme. Annotations themselves always stay visible
+     * its first theme which is shown (see getShownThemes()); consecutive
+     * annotations with the same primary theme form a section, which gets a
+     * rail, labels at its start and end, and arrows to the previous / next
+     * section of the same theme. Annotations themselves always stay visible
      */
     function updateThemeLabels() {
-        const {annotationButtons: buttons, hiddenThemes: hidden} = store.getState();
+        const buttons = store.getState().annotationButtons;
+        const shown = getShownThemes();
         const primary = new Map();
 
         buttons.forEach(btn => {
@@ -2606,16 +2692,16 @@
                                  'theme-section-end', 'theme-section-has-prev',
                                  'theme-section-has-next', 'theme-section-has-arrows');
 
-            const activeThemes = getButtonThemes(btn).filter(t => !hidden.has(t));
+            const activeThemes = getButtonThemes(btn).filter(t => shown.has(t));
             const primaryTheme = activeThemes[0] ?? '';
             primary.set(btn, primaryTheme);
 
             btn.querySelectorAll('.theme-label').forEach(label => {
                 const theme = label.dataset.theme;
-                label.classList.toggle('theme-hidden', hidden.has(theme));
+                label.classList.toggle('theme-hidden', !shown.has(theme));
                 label.classList.toggle('theme-primary', theme === primaryTheme);
                 label.classList.toggle('theme-secondary',
-                                       !hidden.has(theme) && theme !== primaryTheme);
+                                       shown.has(theme) && theme !== primaryTheme);
             });
         });
 
@@ -2669,8 +2755,8 @@
      * same primary theme. Up to themeSectionMaxGap untagged annotations
      * (without themes in the data, e.g., interviewer questions or notes)
      * don't interrupt a section and become part of it. Tagged annotations
-     * whose themes are all switched off do interrupt it -- otherwise, showing
-     * a single theme would merge all its sections into one
+     * none of whose themes are shown do interrupt it -- otherwise, focusing
+     * on a single theme would merge all its sections into one
      *
      * @param {Element[]} buttons - annotation buttons, in order
      * @param {Map} primary - primary theme of each annotation ('' if none)
@@ -2839,26 +2925,14 @@
     }
 
     /**
-     * Returns the theme whose sections can be stepped through with the
-     * buttons above the transcript: the only theme shown in the recording
+     * Finds the section to jump to from the current position with the
+     * buttons above the transcript (sections of all shown themes, in order)
      *
-     * @returns {String|null} Theme, or null if several themes (or none) are
-     *   shown
-     */
-    function getNavTheme() {
-        const shown = getShownThemes();
-        return shown.length === 1 ? shown[0] : null;
-    }
-
-    /**
-     * Finds the section of a theme to jump to from the current position
-     *
-     * @param {String} theme - theme
      * @param {Number} direction - 1 for the next section, -1 for the previous
      * @returns {Object|undefined} Section, or undefined if there is none
      */
-    function findNavSection(theme, direction) {
-        const sections = getThemeSectionsOf(theme);
+    function findNavSection(direction) {
+        const sections = store.getState().themeSections;
         const position = getPlaybackPosition();
         if (direction > 0) {
             return sections.find(s => themeSectionStart(s) > position + 100);
@@ -2873,18 +2947,16 @@
      * and updates their state
      */
     function updateThemeNav() {
-        const theme = getNavTheme();
-        themeNav.hidden = theme === null;
-        if (theme === null) return;
+        const sections = store.getState().themeSections;
+        themeNav.hidden = sections.length === 0;
+        if (themeNav.hidden) return;
 
-        const sections = getThemeSectionsOf(theme);
         const position = getPlaybackPosition();
         const current = sections.filter(s => themeSectionStart(s) <= position).length;
 
-        themeNav.style.setProperty('--tag-color', themeColorMap[theme]);
         themeNavPos.textContent = `${current > 0 ? current : '–'} / ${sections.length}`;
-        themePrevBtn.disabled = !findNavSection(theme, -1);
-        themeNextBtn.disabled = !findNavSection(theme, 1);
+        themePrevBtn.disabled = !findNavSection(-1);
+        themeNextBtn.disabled = !findNavSection(1);
     }
 
     /**
@@ -2894,8 +2966,7 @@
      * @param {Number} direction - 1 for the next section, -1 for the previous
      */
     function jumpToNavSection(direction) {
-        const theme = getNavTheme();
-        const target = theme && findNavSection(theme, direction);
+        const target = findNavSection(direction);
         if (target) jumpToThemeSection(target);
     }
 
@@ -3108,7 +3179,7 @@
     topHeader.innerHTML = pageHeader;
 
     // Create an overall object to keep track of the currently active recording
-    // and the themes switched off by the user
+    // and the themes hidden or focused on by the user
     const store = new appState();
     store.addEventListener('recordingChange', handleRecordingUpdate);
     store.addEventListener('themesChange', updateThemes);
@@ -3186,8 +3257,6 @@
     const themeControls = document.getElementById('themeControls');
     const themeChips = document.getElementById('themeChips');
     const themeMoreBtn = document.getElementById('themeMoreBtn');
-    const themeShowAllBtn = document.getElementById('themeShowAllBtn');
-    const themeHideAllBtn = document.getElementById('themeHideAllBtn');
 
     document.getElementById('themeControlsHeading').textContent = themeControlsHeading;
 
@@ -3255,9 +3324,6 @@
         themeControls.classList.toggle('collapsed');
         updateThemeMoreBtn();
     });
-
-    themeShowAllBtn.addEventListener('click', () => store.setHiddenThemes([]));
-    themeHideAllBtn.addEventListener('click', () => store.setHiddenThemes(allThemes));
 
     // Re-check overflow when the panel is resized
     new ResizeObserver(updateThemeMoreBtn).observe(themeChips);
