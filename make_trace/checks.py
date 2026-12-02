@@ -9,7 +9,7 @@ until they are fixed. They don't use tkinter.
 import csv
 from pathlib import Path
 
-from processing import InvalidLabelsFile, read_labels
+from processing import AnnotationLabels, InvalidLabelsFile
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".opus"}
 RECORDINGS_COLUMNS = ["audio_file", "elan_file", "display_name"]
@@ -140,7 +140,7 @@ def check_recordings(path, audio_dir, elan_dir):
 
 def check_labels(path, recordings_path):
     """
-    Check the labels CSV the way processing.read_labels() reads it
+    Check the labels CSV the way processing.AnnotationLabels reads it
 
     A file that can't be read, or misses a column, is an error. Rows that
     can't be used give a warning, and so do ELAN files that are not in the
@@ -159,20 +159,20 @@ def check_labels(path, recordings_path):
         return "error", "file not found"
 
     try:
-        labels, problems = read_labels(path)
+        labels = AnnotationLabels(path)
     except InvalidLabelsFile as e:
         return "error", e.short
 
-    info = f"{plural(len(labels), 'row')} with labels"
+    info = f"{plural(len(labels.labels), 'row')} with labels"
     notes = []
-    if problems:
-        notes.append(plural(len(problems), "problem"))
+    if labels.read_problems:
+        notes.append(plural(len(labels.read_problems), "problem"))
 
     # ELAN files that are not in the recordings CSV
     try:
         _, recordings = read_csv(recordings_path)
         elan_files = {row.get("elan_file") for row in recordings}
-        unknown = {elan_file for elan_file, _, _ in labels} - elan_files
+        unknown = {elan_file for elan_file, _, _ in labels.labels} - elan_files
         if unknown:
             notes.append(f"{plural(len(unknown), 'ELAN file')} not in the "
                          "recordings CSV")
