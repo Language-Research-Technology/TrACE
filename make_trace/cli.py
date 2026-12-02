@@ -93,6 +93,16 @@ data_group.add_argument("-r", "--recordings_info",
                               "\n  Default: as in the last run")
                         )
 
+data_group.add_argument("-l", "--labels_file",
+                        dest="labels_file",
+                        # Not Path: Path("") would turn into "."
+                        type=str,
+                        metavar="",
+                        help=(HELP_STRINGS["labels_file"] +
+                              "\n  Default: as in the last run, if any. " +
+                              "Give an empty value (\"\") to stop using it.")
+                        )
+
 data_group.add_argument("-o", "--output_dir",
                         dest="output_dir",
                         type=Path,

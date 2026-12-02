@@ -19,6 +19,14 @@ HELP_STRINGS = {
          "to a recording. Three columns should be present: 'audio_file' -- " +
          "name of the audio file within the audio folder; 'elan_file' -- " +
          "same for Elan file; 'display_name' -- name shown in the interface."),
+    "labels_file":
+        ("Path to CSV file with labels of the annotations (e.g. themes), " +
+         "shown next to the transcripts. Each row gives the labels of one " +
+         "annotation. Four columns should be present: 'elan_file' -- name " +
+         "of the Elan file, as in the recordings CSV; 'tier' -- name of the " +
+         "tier; 'start' -- start time of the annotation in milliseconds; " +
+         "'label' -- label(s), several separated by ';'. Other columns are " +
+         "ignored."),
     "title":
         "Page title (shown in the browser tab, when adding to bookmarks etc.)",
     "header": 

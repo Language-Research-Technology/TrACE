@@ -22,8 +22,8 @@ from processing import (do_processing, get_TrACE_file,
                         read_previous_settings, normalize_color,
                         LAST_RUN_FILE)
 from checks import (AUDIO_EXTENSIONS, check_folder, check_speakers,
-                    check_recordings, check_markdown, check_logos,
-                    check_output)
+                    check_recordings, check_labels, check_markdown,
+                    check_logos, check_output)
 
 # ------------------------------------------------------------------
 # FIELDS
@@ -51,6 +51,7 @@ INPUT_FILES = [
 # Optional files: smaller cards below the input files, in two columns
 OPTIONAL_FILES = [
     # variable name           title                   file type
+    ("labels_file",           "Labels CSV file",      CSV_FILES),
     ("help_file",             "Help file",            TEXT_FILES),
     ("licence_file",          "Licence file",         TEXT_FILES),
     ("logos_file",            "Logos CSV file",       CSV_FILES),
@@ -254,7 +255,8 @@ def run_gui():
                 input_vars[v] = None
 
         # An optional file that is not chosen keeps the info section of the
-        # existing page (None), unless it was removed with ✕ ("")
+        # existing page (None), unless it was removed with ✕ (""). The
+        # labels are not kept in the page, so no labels file is always ""
         for var_name, _, _ in OPTIONAL_FILES:
             if (input_vars[var_name] is None and
                     not path_widgets[var_name].get("keep")):
@@ -283,6 +285,14 @@ def run_gui():
             return
 
         message = f"Your TrACE page is in:\n{result['output_dir']}"
+        # Labels that could not be used (they are skipped)
+        problems = result["label_problems"]
+        if problems:
+            message += (f"\n\nSome labels were not used ("
+                        f"{len(problems)} problems):\n• " +
+                        "\n• ".join(problems[:8]))
+            if len(problems) > 8:
+                message += f"\n... and {len(problems) - 8} more"
         if result["html"] == "kept":
             message += ("\n\nYour edited TrACE.html was kept, so changes to "
                         "the title, header, colors, help, licence or logos "
@@ -923,6 +933,8 @@ def run_gui():
                                     gui_vars["elan_dir"].get())
         if var_name == "output_dir":
             return check_output(value)
+        if var_name == "labels_file":
+            return check_labels(value, gui_vars["recordings_info_file"].get())
         if var_name == "logos_file":
             return check_logos(value)
         return check_markdown(value)
