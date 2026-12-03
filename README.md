@@ -180,7 +180,7 @@ ELAN file, tier and start time. One way to make the file:
     + *tier* -- name of the tier
     + *start* -- start time of the annotation in milliseconds
     + *label* -- label(s) of the annotation; several labels are separated 
-        by ";", e.g. `Work; Housing`
+        by ";", e.g. `Work; Housing` (spaces around the labels are ignored)
 
     Other columns (e.g. the text of the annotations) are ignored, so they 
     can stay.
@@ -235,7 +235,9 @@ It is assumed that all of them are in the same folder with the TrACE HTML page.
 The file should contain a Java Script constant named `speakers`. The constant
 should hold a JSON list, where each element is a JSON dictionary holding info
 about a single speaker. Each speaker should have at least one field "Name". 
-Any other fields can have arbitrary names.
+Any other fields can have arbitrary names. A field can hold several values,
+separated by ";", e.g. `"Languages": "English; French"`; spaces around the 
+values are ignored.
 
 <details>
 <summary><b>Show example</b></summary>
@@ -273,8 +275,8 @@ following fields:
     + *start* -- start timestamp in milliseconds
     + *end* -- end timestamp in milliseconds
     + *label* (optional) -- label(s) of the annotation, e.g. its theme; 
-        several labels can be separated by ";" (see 
-        [Annotation labels](#annotation-labels))
+        several labels can be separated by ";", and spaces around them are
+        ignored (see [Annotation labels](#annotation-labels))
 
 <details>
 <summary><b>Show example</b></summary>

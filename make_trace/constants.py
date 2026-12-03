@@ -13,7 +13,8 @@ HELP_STRINGS = {
          "a speaker. At least a column 'Name' should be present. All other " +
          "columns will be used as additonal speaker attributes to be " +
          "displayed in the speaker cards in the interface. Addtional " +
-         "attributes can contain several values, separated by ';'.)"),
+         "attributes can contain several values, separated by ';' (spaces " +
+         "around them are ignored)."),
     "recordings_info_file": 
         ("Path to CSV file with recordings information. Each row corresponds " +
          "to a recording. Three columns should be present: 'audio_file' -- " +
@@ -25,8 +26,8 @@ HELP_STRINGS = {
          "annotation. Four columns should be present: 'elan_file' -- name " +
          "of the Elan file, as in the recordings CSV; 'tier' -- name of the " +
          "tier; 'start' -- start time of the annotation in milliseconds; " +
-         "'label' -- label(s), several separated by ';'. Other columns are " +
-         "ignored."),
+         "'label' -- label(s), several separated by ';' (spaces around " +
+         "them are ignored). Other columns are ignored."),
     "title":
         "Page title (shown in the browser tab, when adding to bookmarks etc.)",
     "header": 

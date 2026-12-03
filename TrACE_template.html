@@ -3909,8 +3909,10 @@
         Object.keys(speakers[0]).map(key => {
             let valuesList = [...new Set(speakers.map(item => item[key]))].sort();
             // Split by ";" it the values contain sub-values (we assume ";" as
-            // the separator for sub-values)
-            valuesList = [... new Set(valuesList.flatMap(v => v.split(";")))];
+            // the separator for sub-values), ignoring spaces around them, as
+            // for the annotation labels
+            valuesList = [... new Set(valuesList.flatMap(
+                v => v.split(";").map(subValue => subValue.trim())))];
             // Put the "Not recorded" value last
             if (valuesList.includes("Not recorded")) {
                 valuesList = [...valuesList.filter(item => item !== "Not recorded"), "Not recorded"];
@@ -3922,14 +3924,16 @@
 
     // Pre-processed speaker data for filtering: lowercased name, and the
     // values of each speaker property as a Set, split by ";" for sub-values
-    // (so that "test" matches "test;test2" but not "test2" alone). E.g.:
+    // and without spaces around them, as in speakersAttrs (so that "test"
+    // matches "test; test2" but not "test2" alone). E.g.:
     //   { name: "maria rossi",
     //     properties: { Languages: Set {"Italian", "English"}, ... } }
     const speakerIndex = speakers.map(speaker => {
         const properties = {};
         for (const speakerProperty of Object.keys(speakersAttrs)) {
             const rawValue = String(speaker[speakerProperty] ?? '');
-            properties[speakerProperty] = new Set(rawValue.split(';'));
+            properties[speakerProperty] = new Set(
+                rawValue.split(';').map(subValue => subValue.trim()));
         }
         return { name: String(speaker.Name).toLowerCase(), properties };
     });
