@@ -165,8 +165,11 @@ def check_labels(path, recordings_path):
 
     info = f"{plural(len(labels.labels), 'row')} with labels"
     notes = []
-    if labels.read_problems:
-        notes.append(plural(len(labels.read_problems), "problem"))
+    # Matching problems need the ELAN files, so they are only found when
+    # processing
+    problems = labels.csv_problems()
+    if problems:
+        notes.append(plural(len(problems), "problem"))
 
     # ELAN files that are not in the recordings CSV
     try:
