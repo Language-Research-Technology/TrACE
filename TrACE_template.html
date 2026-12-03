@@ -2345,9 +2345,9 @@
                     const labels = document.createElement('span');
                     labels.className = 'theme-labels';
                     labels.append(...themes.map(makeThemeLabel));
-                    // Section arrows are nodes on the rail, outside the labels
-                    btn.append(labels, makeThemeSectionArrow(btn, -1),
-                               makeThemeSectionArrow(btn, 1));
+                    // Section arrows are added in updateThemeLabels(), where
+                    // they apply
+                    btn.append(labels);
                 }
 
                 btn.onclick = () => {
@@ -2811,11 +2811,17 @@
         const state = store.getState();
         annotationsDiv.innerHTML = '';
 
+        // The chips and the labels are measured on the page (see
+        // updateThemeMoreBtn() and measureThemeLabels()), which makes the
+        // browser lay it out. So they come before the annotations are added:
+        // with many annotations, laying out the page takes long
+        createThemeChips();
+        measureThemeLabels(getChipThemes());
+
         state.annotationButtons.forEach(btn => {
             annotationsDiv.appendChild(btn);
         })
 
-        createThemeChips();
         updateThemes();
     }
 
@@ -2895,8 +2901,9 @@
 
     /**
      * Creates a round button to jump to the previous or the next section of
-     * an annotation's primary theme. CSS shows it only where it applies
-     * (see updateThemeLabels())
+     * an annotation's primary theme. It is added only where it applies: at
+     * the start / end of a section with a previous / next section of the same
+     * theme (see updateThemeLabels())
      *
      * @param {Element} btn - annotation button
      * @param {Number} direction - 1 for the next section, -1 for the previous
@@ -3186,6 +3193,10 @@
         const shown = getShownThemes();
         const primary = new Map();
 
+        // Section arrows are only added where they apply (see below), so
+        // remove the ones of the previous sections
+        annotationsDiv.querySelectorAll('.theme-section-arrow').forEach(arrow => arrow.remove());
+
         buttons.forEach(btn => {
             btn.classList.remove('theme-section-tagged', 'theme-section-bridge', 'theme-section-start',
                                  'theme-section-end', 'theme-section-has-prev',
@@ -3233,13 +3244,15 @@
 
                 if (hasPrev) {
                     first.classList.add('theme-section-has-prev');
-                    first.querySelector('.theme-section-arrow-prev').title =
-                        `Previous section: ${describeSection(sections[i - 1])}`;
+                    const arrow = makeThemeSectionArrow(first, -1);
+                    arrow.title = `Previous section: ${describeSection(sections[i - 1])}`;
+                    first.appendChild(arrow);
                 }
                 if (hasNext) {
                     last.classList.add('theme-section-has-next');
-                    last.querySelector('.theme-section-arrow-next').title =
-                        `Next section: ${describeSection(sections[i + 1])}`;
+                    const arrow = makeThemeSectionArrow(last, 1);
+                    arrow.title = `Next section: ${describeSection(sections[i + 1])}`;
+                    last.appendChild(arrow);
                 }
             });
         });
@@ -3321,19 +3334,78 @@
         return new Map([...themes].map(t => [t, countSectionsOfTheme(lines, t)]));
     }
 
+    // Natural widths of theme labels (without the ellipsis), by theme and
+    // style, e.g. "Work;false" for a primary label. They don't depend on the
+    // recording, so each label is measured only once (see
+    // measureThemeLabels())
+    const themeLabelWidths = new Map();
+
+    // The CSS limits of the label area in pixels, measured once: maxPrimary
+    // for the primary label, maxSecondary for the secondary ones (see
+    // updateThemeGutterWidth())
+    let themeGutterLimits = null;
+
     /**
-     * Measures the width of an element added to the annotations area
+     * Measures the widths of elements added to the annotations area. They are
+     * all added at once, so that the browser lays out the page only once
      *
-     * @param {Element} el - element to measure (removed afterwards)
-     * @returns {Number} Width in pixels
+     * @param {Element[]} elements - elements to measure (removed afterwards)
+     * @returns {Number[]} Widths in pixels
      */
-    function measureInAnnotations(el) {
-        el.style.position = 'absolute';
-        el.style.visibility = 'hidden';
-        annotationsDiv.appendChild(el);
-        const width = Math.ceil(el.getBoundingClientRect().width);
-        el.remove();
-        return width;
+    function measureInAnnotations(elements) {
+        elements.forEach(el => {
+            el.style.position = 'absolute';
+            el.style.visibility = 'hidden';
+        });
+        annotationsDiv.append(...elements);
+        const widths = elements.map(el => Math.ceil(el.getBoundingClientRect().width));
+        elements.forEach(el => el.remove());
+        return widths;
+    }
+
+    /**
+     * Measures the labels of the given themes, in both styles, unless they
+     * have been measured already, and the limits of the label area (see
+     * themeLabelWidths and themeGutterLimits). Measuring makes the browser lay
+     * out the page, which is quickest before the annotations are added (see
+     * displayAnnotations())
+     *
+     * @param {String[]} themes - themes whose labels are needed
+     */
+    function measureThemeLabels(themes) {
+        const probes = [];
+        const keys = [];
+        themes.forEach(theme => [false, true].forEach(isSecondary => {
+            const key = `${theme};${isSecondary}`;
+            if (themeLabelWidths.has(key)) return;
+            const probe = makeThemeLabel(theme);
+            probe.style.maxWidth = 'none';
+            probe.classList.toggle('theme-secondary', isSecondary);
+            probes.push(probe);
+            keys.push(key);
+        }));
+
+        // The CSS limits, converted to pixels
+        let limitProbes = [];
+        if (themeGutterLimits === null) {
+            limitProbes = ['--theme-gutter-max-width', '--theme-gutter-secondary-width']
+                .map(variable => {
+                    const probe = document.createElement('div');
+                    probe.style.width = `var(${variable})`;
+                    return probe;
+                });
+        }
+
+        if (probes.length + limitProbes.length === 0) return;
+
+        const widths = measureInAnnotations([...probes, ...limitProbes]);
+        keys.forEach((key, i) => themeLabelWidths.set(key, widths[i]));
+        if (limitProbes.length > 0) {
+            const [maxWidth, secondaryWidth] = widths.slice(probes.length);
+            // 20px of the area are taken by the rail (see .theme-labels)
+            themeGutterLimits = {maxPrimary: maxWidth - 20,
+                                 maxSecondary: secondaryWidth};
+        }
     }
 
     /**
@@ -3344,27 +3416,11 @@
      * are shown, the area is closed
      */
     function updateThemeGutterWidth() {
-        // Natural width of a label (without the ellipsis), measured once per
-        // theme and style
-        const labelWidths = new Map();
-        const labelWidth = (theme, isSecondary) => {
-            const key = `${theme};${isSecondary}`;
-            if (!labelWidths.has(key)) {
-                const probe = makeThemeLabel(theme);
-                probe.style.maxWidth = 'none';
-                probe.classList.toggle('theme-secondary', isSecondary);
-                labelWidths.set(key, measureInAnnotations(probe));
-            }
-            return labelWidths.get(key);
-        };
-
-        // Convert the CSS limits to pixels. 20px of the gutter are taken by
-        // the rail (see .theme-labels)
-        const lengthProbe = document.createElement('div');
-        lengthProbe.style.width = 'var(--theme-gutter-max-width)';
-        const maxPrimary = measureInAnnotations(lengthProbe) - 20;
-        lengthProbe.style.width = 'var(--theme-gutter-secondary-width)';
-        const maxSecondary = measureInAnnotations(lengthProbe);
+        // Normally measured already, when the recording was displayed
+        measureThemeLabels(getChipThemes());
+        const labelWidth = (theme, isSecondary) =>
+            themeLabelWidths.get(`${theme};${isSecondary}`);
+        const {maxPrimary, maxSecondary} = themeGutterLimits;
 
         let gutterWidth = 0;
         store.getState().annotationButtons.forEach(btn => {
