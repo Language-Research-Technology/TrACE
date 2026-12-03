@@ -2320,7 +2320,12 @@
 
                 const btn = document.createElement('button');
                 btn.classList.add('annotation-btn');
-                btn.innerHTML = `<strong>${escapeHtml(tierId)}:</strong> ${escapeHtml(ann.content)}`;
+                // Created as elements and text rather than with innerHTML,
+                // which is slower with many annotations (and the text needs
+                // no escaping)
+                const speaker = document.createElement('strong');
+                speaker.textContent = `${tierId}:`;
+                btn.append(speaker, ` ${ann.content}`);
                 btn.dataset.start = ann.start;
                 btn.dataset.end = ann.end;
                 btn.dataset.index = index;
@@ -2818,9 +2823,10 @@
         createThemeChips();
         measureThemeLabels(getChipThemes());
 
-        state.annotationButtons.forEach(btn => {
-            annotationsDiv.appendChild(btn);
-        })
+        // Added all at once
+        const fragment = document.createDocumentFragment();
+        state.annotationButtons.forEach(btn => fragment.appendChild(btn));
+        annotationsDiv.appendChild(fragment);
 
         updateThemes();
     }
@@ -3242,16 +3248,18 @@
                 first.classList.add('theme-section-start');
                 last.classList.add('theme-section-end');
 
+                // The tooltips describe the sections as describeSection() does,
+                // which would search all sections for each arrow
                 if (hasPrev) {
                     first.classList.add('theme-section-has-prev');
                     const arrow = makeThemeSectionArrow(first, -1);
-                    arrow.title = `Previous section: ${describeSection(sections[i - 1])}`;
+                    arrow.title = `Previous section: ${theme} (${i} of ${sections.length})`;
                     first.appendChild(arrow);
                 }
                 if (hasNext) {
                     last.classList.add('theme-section-has-next');
                     const arrow = makeThemeSectionArrow(last, 1);
-                    arrow.title = `Next section: ${describeSection(sections[i + 1])}`;
+                    arrow.title = `Next section: ${theme} (${i + 2} of ${sections.length})`;
                     last.appendChild(arrow);
                 }
             });
@@ -3424,6 +3432,9 @@
 
         let gutterWidth = 0;
         store.getState().annotationButtons.forEach(btn => {
+            // Annotations without labels need no room
+            if (btn.dataset.themes === '') return;
+
             const labels = [...btn.querySelectorAll('.theme-label')];
             const primary = labels.find(l => l.classList.contains('theme-primary'));
             const secondary = labels.filter(l => l.classList.contains('theme-secondary'));
