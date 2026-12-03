@@ -160,9 +160,53 @@ end. Above the transcript, there is a chip for each label of the recording:
 While labels are focused on, the recordings which contain them are marked with
 colored dots in the list of recordings.
 
-`make_trace.pyz` doesn't add labels to the data yet. The labels' settings
-can be changed in the TEMPLATE VARIABLES section at the top of the TrACE page
-(`make_trace.pyz` doesn't overwrite a page edited by hand, unless asked to):
+#### Adding labels
+
+`make_trace.pyz` can add labels to the annotations from a CSV file 
+(`--labels_file` in the command line, or "Labels CSV file" in the graphical 
+interface). Each row gives the labels of one annotation, which is found by its
+ELAN file, tier and start time. One way to make the file:
+
+1. In ELAN, export the annotations as tab-delimited text (File > Export As >
+    Tab-delimited Text, or File > Export Multiple Files As > Tab-delimited 
+    Text for several files). Include the tier names, and the begin time in 
+    milliseconds (time formats like `00:01:23.450` are not accepted, and 
+    Excel tends to change them). For several files, also include the file 
+    names.
+2. Open the export in Excel, and add a header row with column names. These 
+    columns are needed, named exactly so:
+    + *elan_file* -- name of the ELAN file, exactly as in the *elan_file* 
+        column of the recordings CSV
+    + *tier* -- name of the tier
+    + *start* -- start time of the annotation in milliseconds
+    + *label* -- label(s) of the annotation; several labels are separated 
+        by ";", e.g. `Work; Housing` (spaces around the labels are ignored)
+
+    Other columns (e.g. the text of the annotations) are ignored, so they 
+    can stay.
+3. Add a *label* column and fill it in. Annotations with an empty label 
+    get no labels.
+4. Save the file as "CSV UTF-8 (Comma delimited)".
+
+For example:
+
+```
+elan_file,tier,start,label
+Bwd1.eaf,Martha,4500,Work; Housing
+Bwd1.eaf,Martha,7220,Housing
+```
+
+Rows that can't be used are skipped and reported, so that mistakes don't go 
+unnoticed: rows that match no annotation, ELAN files that are not in the 
+recordings CSV, start times that are not in milliseconds, and several rows for
+the same annotation (none of them is used; to give an annotation several 
+labels, separate them with ";" in one row).
+
+#### Label settings
+
+The labels' settings can be changed in the TEMPLATE VARIABLES section at the 
+top of the TrACE page (`make_trace.pyz` doesn't overwrite a page edited by 
+hand, unless asked to):
 
 + `annThemeField` -- name of the annotation field with the labels (default: 
     `label`)
@@ -191,7 +235,9 @@ It is assumed that all of them are in the same folder with the TrACE HTML page.
 The file should contain a Java Script constant named `speakers`. The constant
 should hold a JSON list, where each element is a JSON dictionary holding info
 about a single speaker. Each speaker should have at least one field "Name". 
-Any other fields can have arbitrary names.
+Any other fields can have arbitrary names. A field can hold several values,
+separated by ";", e.g. `"Languages": "English; French"`; spaces around the 
+values are ignored.
 
 <details>
 <summary><b>Show example</b></summary>
@@ -229,8 +275,8 @@ following fields:
     + *start* -- start timestamp in milliseconds
     + *end* -- end timestamp in milliseconds
     + *label* (optional) -- label(s) of the annotation, e.g. its theme; 
-        several labels can be separated by ";" (see 
-        [Annotation labels](#annotation-labels))
+        several labels can be separated by ";", and spaces around them are
+        ignored (see [Annotation labels](#annotation-labels))
 
 <details>
 <summary><b>Show example</b></summary>

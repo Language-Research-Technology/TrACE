@@ -6,7 +6,9 @@ import re
 import shutil
 import xml.etree.ElementTree as ET
 import zlib
+from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple
 from pathlib import Path
 import logging
 from markdown2.markdown2 import Markdown
@@ -159,48 +161,80 @@ def extract_elan_speakers(input_file, ann_note_tier = ""):
     return(speakers)
 
 
-def create_transcripts_record(audio_file, elan_file, display_name,
-                              ann_note_tier = ""):
+@dataclass
+class TranscriptRecord:
     """
-    Create a single transcript (typically corresponding to a single file)
+    A single transcript (typically corresponding to a single recording), as
+    written to transcripts.js by `to_json()`
 
-    Args:
-        audio_file: path to audio file (absolute or relative to the location
-            of the HTML file for the interface. This is the path where the
-            interface will be looking for the audio)
-
-        elan_file: ABSOLUTE path to the corresponding ELAN file with 
-            annotations. This will will not be used by the interface directly --
-            this function will extract annotations and save them in a JS file.
-
+    Attributes:
+        audio_file: path to the audio file, relative to the TrACE page (where
+            the interface will be looking for the audio)
         display_name: display name for this recording in the interface
-
-        ann_note_tier: Name of Elan tier containing notes
-
-    Returns:
-        dict: a dictionary with three entries: path to audio file, display name,
-        and a list with annotations as produced by `extract_elan_annotations()`
+        speakers: list of speakers, as produced by `extract_elan_speakers()`
+        annotations: list of annotations (dicts), as produced by
+            `extract_elan_annotations()`
+        elan_file: name of the ELAN file, as written in the recordings CSV.
+            It is not written to transcripts.js
     """
+    audio_file: str
+    display_name: str
+    speakers: list
+    annotations: list
+    elan_file: str
 
-    annotations = extract_elan_annotations(elan_file)
-    speakers = extract_elan_speakers(elan_file, ann_note_tier)
+    @classmethod
+    def from_elan(cls, audio_file, elan_dir, elan_file, display_name,
+                  ann_note_tier = ""):
+        """
+        Create a transcript from an ELAN file
 
-    return ({
-        'filename': Path(audio_file).as_posix(),
-        'displayName': display_name,
-        'speakers': speakers,
-        'annotations': annotations
-    })
+        Args:
+            audio_file: path to the audio file, relative to the TrACE page
+            elan_dir: folder with the ELAN files
+            elan_file: name of the ELAN file in elan_dir, as written in the
+                recordings CSV. The ELAN file will not be used by the
+                interface directly: its annotations are saved in a JS file
+            display_name: display name for this recording in the interface
+            ann_note_tier: Name of Elan tier containing notes
+        """
+        elan_path = Path(elan_dir).joinpath(elan_file)
+        return cls(audio_file=Path(audio_file).as_posix(),
+                   display_name=display_name,
+                   speakers=extract_elan_speakers(elan_path, ann_note_tier),
+                   annotations=extract_elan_annotations(elan_path),
+                   elan_file=elan_file)
+
+    def add_labels(self, labels):
+        """
+        Add labels to the annotations, in their "label" field
+
+        Args:
+            labels: labels of the annotations (`AnnotationLabels`)
+        """
+        for ann in self.annotations:
+            label = labels.get(self.elan_file, ann["TIER_ID"], ann["start"])
+            if label is not None:
+                ann["label"] = label
+
+    def to_json(self):
+        """The transcript as written to transcripts.js"""
+        return {
+            'filename': self.audio_file,
+            'displayName': self.display_name,
+            'speakers': self.speakers,
+            'annotations': self.annotations
+        }
 
 
 def create_transcripts_file(input_csv, output_js, elan_dir,
-                            ann_note_tier = ""):
+                            ann_note_tier = "", labels = None):
     """
     Create transcripts.js file using information from a CSV
 
     The input CSV is assumed to have at least these three columns:
 
-    + audio_file: name of the audio file. It will be appended to the `audio_dir`
+    + audio_file: name of the audio file in the audio folder
 
     + elan_file: name of the corresponding ELAN file with annotations. It will
         be appended to `elan_dir`. ELAN file will not be used by the interface 
@@ -209,20 +243,20 @@ def create_transcripts_file(input_csv, output_js, elan_dir,
 
     + display_name: display name for this recording in the interface
 
-    The function outputs a list of dictionaries, where each element corresponds
-    to an item produced by `create_transcripts_record()`
+    Each recording becomes a `TranscriptRecord`; transcripts.js holds the
+    list of them, as a JavaScript constant `transcripts`. The audio files are
+    expected in the "audio" folder next to the TrACE page.
 
     Args:
         input_csv: Path to the input CSV file
         output_js: Path to the output JS file
-        audio_dir: Path to the folder where the interface HTML file is looking
-            for the audios (by default, it's "audio" in the same folder as the
-            HTML file). Audios are assumed to be located in this directory.
+        elan_dir: Path to the folder with the ELAN files
         ann_note_tier: Name of Elan tier containing notes
+        labels: labels of the annotations (`AnnotationLabels`), or None
     Returns:
-        Nothing
+        list: the transcripts (`TranscriptRecord`)
     """
-    logger.info("Generating tranhscripts data...")
+    logger.info("Generating transcripts data...")
     logger.info(f"Recordings information: {input_csv}")
     logger.info(f"ELAN folder: {elan_dir}")
 
@@ -230,26 +264,248 @@ def create_transcripts_file(input_csv, output_js, elan_dir,
     with open(Path(input_csv), encoding="utf-8-sig", newline="") as file:
         recordings_info = list(csv.DictReader(file))
 
-    transcripts_data = []
+    records = []
 
     for row in recordings_info:
         relative_audio_path = Path("audio").joinpath(row["audio_file"])
-        relative_elan_path = Path(elan_dir).joinpath(row["elan_file"])
 
-        transcripts_data.append(create_transcripts_record(relative_audio_path, 
-                                                          relative_elan_path, 
-                                                          row["display_name"],
-                                                          ann_note_tier)
-                                                         )
+        record = TranscriptRecord.from_elan(relative_audio_path, 
+                                            elan_dir,
+                                            row["elan_file"], 
+                                            row["display_name"],
+                                            ann_note_tier)
+        if labels is not None:
+            record.add_labels(labels)
+
+        records.append(record)
 
     # Write to JS file
     with open(output_js, 'w', encoding='utf-8') as f:
         f.write('const transcripts = ')
-        json.dump(transcripts_data, f, indent=2, ensure_ascii=False)
+        json.dump([record.to_json() for record in records], f, indent=2,
+                  ensure_ascii=False)
         f.write(';')
 
     logger.info(f"Transcripts data saved to: {output_js}")
-    
+    return records
+
+
+# ======================== Annotation labels ===================================
+#
+# Labels (e.g. themes) can be added to the annotations from a CSV file, which
+# is often created by exporting the annotations from ELAN and
+# adding a "label" column in Excel. ELAN doesn't export annotation IDs, so
+# each row is matched to an annotation by the ELAN file, the tier and the
+# start time: annotations on one tier can't overlap, so these are unique.
+#
+# Rows that can't be used are reported.
+
+# Columns of the labels CSV; any other columns are ignored
+LABELS_COLUMNS = ["elan_file", "tier", "start", "label"]
+
+class InvalidLabelsFile(Exception):
+    def __init__(self, message, short):
+        super().__init__(message)
+        # A short version of the message, for the GUI checks
+        self.short = short
+
+class LabelRow(NamedTuple):
+    """A row of the labels CSV that is used"""
+    row_number: int     # as in Excel: the header is row 1
+    label: str          # label(s), several separated by ";"
+
+class AnnotationLabels:
+    """
+    Labels of the annotations from the labels CSV
+
+    Usage: read the file (`AnnotationLabels(labels_file)`), look up the
+    label of each annotation with `get()` (see
+    `TranscriptRecord.add_labels()`), and finally get the rows that can't
+    be used: `csv_problems()` (found when reading the CSV) and
+    `matching_problems(records)` (found once the ELAN files are read).
+
+    The CSV must have all the LABELS_COLUMNS, with these exact names:
+
+    + elan_file: name of the ELAN file, exactly as in the recordings CSV
+    + tier: name of the tier in the ELAN file (TIER_ID)
+    + start: start time of the annotation in milliseconds; a whole number,
+        which may end in ".0" (Excel sometimes adds it)
+    + label: label(s) of the annotation, several separated by ";"
+
+    Rows with an empty label are skipped.
+
+    Attributes:
+        labels: dict (elan_file, tier, start) -> `LabelRow`, for the rows
+            that can be used
+    """
+
+    def __init__(self, labels_file):
+        """
+        Read the labels CSV
+
+        Raises:
+            InvalidLabelsFile: if the file can't be read, or a column is
+                missing
+        """
+        try:
+            # As the other CSVs, see create_speakers_file()
+            with open(Path(labels_file), encoding="utf-8-sig",
+                      newline="") as file:
+                reader = csv.DictReader(file)
+                columns = reader.fieldnames or []
+                rows = list(reader)
+        except (OSError, UnicodeDecodeError, csv.Error) as e:
+            raise InvalidLabelsFile(
+                f"The labels file can't be read as a UTF-8 CSV file: {e}",
+                "cannot read as UTF-8 CSV")
+
+        missing = [c for c in LABELS_COLUMNS if c not in columns]
+        if missing:
+            raise InvalidLabelsFile(
+                f"The labels file has no column(s) {', '.join(missing)}. It "
+                f"needs the columns {', '.join(LABELS_COLUMNS)}, named "
+                "exactly so.",
+                f"no column(s): {', '.join(missing)}")
+
+        self._csv_problems = []
+        rows_by_annotation = {}
+
+        for row_number, row in enumerate(rows, start=2):
+            # Short rows (i.e., those not having all the columns specified)
+            # will have None in the missing cells -- make sure to replace it 
+            # with ""
+            values = {c: row[c] or "" for c in LABELS_COLUMNS}
+            label = values["label"].strip()
+            if not label:
+                continue
+
+            if not values["elan_file"] or not values["tier"]:
+                self._csv_problems.append(
+                    f"Labels CSV, row {row_number}: no elan_file or tier")
+                continue
+
+            start = self.read_start(values["start"])
+            if start is None:
+                self._csv_problems.append(
+                    f"Labels CSV, row {row_number}: start time "
+                    f"\"{values['start']}\" is not a whole number of "
+                    "milliseconds")
+                continue
+
+            key = (values["elan_file"], values["tier"], start)
+            rows_by_annotation.setdefault(key, []).append(
+                LabelRow(row_number, label))
+
+        # Keep the annotations with exactly one row. Several rows for one
+        # annotation are a problem, and none of them is used, rather than
+        # guessing which one is meant
+        self.labels = {}
+        for key, key_rows in rows_by_annotation.items():
+            if len(key_rows) == 1:
+                self.labels[key] = key_rows[0]
+            else:
+                # Row numbers as text, to list them in the problem
+                row_numbers = [str(row.row_number) for row in key_rows]
+                self._csv_problems.append(
+                    f"Labels CSV, rows {', '.join(row_numbers)}: same "
+                    f"annotation ({key[0]}, tier {key[1]}, start {key[2]}), "
+                    "so none of these rows is used; to give an annotation "
+                    "several labels, separate them with \";\" in one row")
+
+    @staticmethod
+    def read_start(text):
+        """
+        A start time in milliseconds: a whole number, also written as e.g.
+        "12340.0" (as Excel sometimes does)
+
+        Args:
+            text: the start time as a string, as read from a CSV cell (an
+                empty cell is ""). Numbers (int or float) work too, but None
+                raises TypeError
+
+        Returns:
+            int: the start time, or None if the text is not a whole number
+            of milliseconds
+        """
+        try:
+            start = float(text)
+        except ValueError:
+            return None
+        # Not NaN, infinity, fractions or negative numbers
+        if not start.is_integer() or start < 0:
+            return None
+        return int(start)
+
+    def get(self, elan_file, tier, start):
+        """
+        Look up the label(s) of an annotation
+
+        Args:
+            elan_file: name of the ELAN file, as written in the recordings CSV
+            tier: name of the tier
+            start: start time of the annotation in milliseconds
+
+        Returns:
+            str: the label(s), as written in the CSV (several separated by
+            ";"), or None if the annotation has no labels
+        """
+        row = self.labels.get((elan_file, tier, start))
+        return row.label if row is not None else None
+
+    def csv_problems(self):
+        """
+        Problems in the labels CSV itself, found when reading it: rows with an
+        invalid start time or empty elan_file or tier, and several rows for
+        the same annotation. These rows are not used
+
+        Returns:
+            list: problems (texts)
+        """
+        return list(self._csv_problems)
+
+    def matching_problems(self, records):
+        """
+        Problems with the rows that match no annotation of the transcripts:
+        ELAN files that are not in the recordings CSV, and rows that match no
+        annotation
+
+        Args:
+            records: the transcripts (`TranscriptRecord`)
+
+        Returns:
+            list: problems (texts)
+        """
+        # The ELAN files and the annotations of the transcripts, as keys like
+        # those of self.labels: (elan_file, tier, start)
+        elan_files = {record.elan_file for record in records}
+        annotations = {(record.elan_file, ann["TIER_ID"], ann["start"])
+                       for record in records for ann in record.annotations}
+
+        # Unknown ELAN file -> its row numbers, to report each file once
+        unknown_files = {}
+        rows_without_annotation = []
+
+        # The rows are in the order of the CSV, as they were read
+        for key, row in self.labels.items():
+            # Used
+            if key in annotations:
+                continue
+            elan_file, tier, start = key
+            if elan_file not in elan_files:
+                unknown_files.setdefault(elan_file, []).append(row.row_number)
+            else:
+                rows_without_annotation.append(
+                    f"Labels CSV, row {row.row_number}: no annotation on "
+                    f"tier {tier} starting at {start} ms in {elan_file}")
+
+        # One problem per unknown file, listed before the single rows
+        unknown_file_problems = [
+            f"Labels CSV: {elan_file} is not in the recordings CSV "
+            f"({len(row_numbers)} rows not used)"
+            for elan_file, row_numbers in unknown_files.items()]
+
+        return unknown_file_problems + rows_without_annotation
+
 
 # ======================== Logo functions ======================================
 
@@ -799,8 +1055,8 @@ LAST_RUN_FILE = "TrACE_last_successful_run.json"
 # output folder is where the file is, and the processing steps are chosen
 # for each run
 FILEPATH_OPTIONS = ["audio_dir", "elan_dir", "speakers_info_file",
-                    "recordings_info_file", "help_file", "licence_file",
-                    "logos_file"]
+                    "recordings_info_file", "labels_file", "help_file",
+                    "licence_file", "logos_file"]
                 
 SAVED_OPTIONS = FILEPATH_OPTIONS + list(PAGE_OPTIONS)
 
@@ -980,9 +1236,9 @@ class InvalidPaths(Exception):
         self.paths = paths
 
 def validate_paths(audio_dir, elan_dir, output_dir,
-                   speakers_info_file, recordings_info_file,
+                   speakers_info_file, recordings_info_file, labels_file,
                    copy_audio, generate_data, generate_html):
-    
+
     paths_to_check = {}
 
     if copy_audio:
@@ -992,6 +1248,9 @@ def validate_paths(audio_dir, elan_dir, output_dir,
         paths_to_check["elan_dir"] = elan_dir
         paths_to_check["speakers_info_file"] = speakers_info_file
         paths_to_check["recordings_info_file"] = recordings_info_file
+        # Optional
+        if labels_file:
+            paths_to_check["labels_file"] = labels_file
 
     invalid_paths = {}
     for name, path in paths_to_check.items():
@@ -1008,7 +1267,15 @@ def validate_paths(audio_dir, elan_dir, output_dir,
 
 def prepare_data(output_dir, elan_dir,
                  speakers_info_file, recordings_info_file,
-                 ann_note_tier = ""):
+                 ann_note_tier = "", labels = None):
+    """
+    Create the data files, speakers.js and transcripts.js
+
+    labels (`AnnotationLabels`, or None) are added to the annotations
+
+    Returns:
+        list: the transcripts (`TranscriptRecord`)
+    """
 
     # Output files
     speakers_js_file = Path(output_dir).joinpath("speakers.js")
@@ -1017,10 +1284,11 @@ def prepare_data(output_dir, elan_dir,
     create_speakers_file(input_csv=speakers_info_file, 
                          output_js=speakers_js_file)
 
-    create_transcripts_file(input_csv=recordings_info_file, 
-                            output_js=transcripts_js_file, 
-                            elan_dir=elan_dir,
-                            ann_note_tier = ann_note_tier)
+    return create_transcripts_file(input_csv=recordings_info_file, 
+                                   output_js=transcripts_js_file, 
+                                   elan_dir=elan_dir,
+                                   ann_note_tier = ann_note_tier,
+                                   labels = labels)
 
 def create_TrACE_html(html_file, confirm_replace_callback, title, header,
                       ann_note_tier, primary_color, ann_highlight_color,
@@ -1115,7 +1383,7 @@ def create_TrACE_html(html_file, confirm_replace_callback, title, header,
     return ("replaced" if html_existed else "created"), backup_path
 
 def do_processing(audio_dir, elan_dir, output_dir,
-                  speakers_info_file, recordings_info_file,
+                  speakers_info_file, recordings_info_file, labels_file,
                   title, header, ann_note_tier, primary_color,
                   ann_highlight_color, filter_match_color,
                   help_file, licence_file, logos_file,
@@ -1129,28 +1397,49 @@ def do_processing(audio_dir, elan_dir, output_dir,
     confirm_replace_callback(path) returns True (a backup is kept then);
     see `create_TrACE_html()`.
 
-    Returns:
-        dict: output_dir; html: "created", "replaced", "kept" or
-        "skipped"; backup: path of the backup of the replaced page, or
-        None. The settings of a successful run are saved in
-        LAST_RUN_FILE, next to the TrACE folder.
+    The labels file is optional (None or ""). Labels that can't be used are
+    skipped, and listed in the result; see `AnnotationLabels`.
 
-        None if processing stopped because of a problem (invalid
-        input paths, or audio files that couldn't be copied); the problem
-        is passed to report_callback().
+    The settings of a successful run are saved in LAST_RUN_FILE, next to the
+    TrACE folder.
+
+    Returns:
+        dict: what was done, with the entries:
+
+        + output_dir: the TrACE folder
+        + html: what happened to TrACE.html: "created", "replaced", "kept"
+            or "skipped"
+        + backup: path of the backup of a replaced page, or None
+        + label_problems: list of problems with the labels (texts), also
+            logged as warnings; empty if there are no labels
+
+        None if processing stopped because of a problem (invalid input
+        paths, a labels file that can't be used, or audio files that
+        couldn't be copied); the problem is passed to report_callback().
     """
 
     logger.info("Started preparing TrACE data")
 
     try:
         validate_paths(audio_dir, elan_dir, output_dir,
-                       speakers_info_file, recordings_info_file,
+                       speakers_info_file, recordings_info_file, labels_file,
                        copy_audio, generate_data, generate_html)
 
     except InvalidPaths as e:
         logger.error("Some of the required input paths do not exist")
         report_callback(e)
         return
+
+    # The labels are read first, so that a file that can't be used stops
+    # the processing before anything is changed
+    labels = None
+    if generate_data and labels_file:
+        try:
+            labels = AnnotationLabels(labels_file)
+        except InvalidLabelsFile as e:
+            logger.error("The labels file can't be used")
+            report_callback(e)
+            return
 
     output_root = Path(output_dir)
     output_dir = output_root.joinpath(final_dir)
@@ -1160,7 +1449,8 @@ def do_processing(audio_dir, elan_dir, output_dir,
         output_dir.mkdir(parents=True, exist_ok=True)
         logger.info(f"Created output directory: {output_dir}")
 
-    result = {"output_dir": output_dir, "html": "skipped", "backup": None}
+    result = {"output_dir": output_dir, "html": "skipped", "backup": None,
+              "label_problems": []}
 
     if copy_audio:
         logger.info("Started copying audio files")
@@ -1195,13 +1485,20 @@ def do_processing(audio_dir, elan_dir, output_dir,
 
     if generate_data:
         logger.info("Started generating data")
-        prepare_data(output_dir, 
-                     elan_dir=elan_dir,
-                     speakers_info_file=speakers_info_file,
-                     recordings_info_file=recordings_info_file,
-                     ann_note_tier = ann_note_tier
-                     )
+        records = prepare_data(output_dir, 
+                               elan_dir=elan_dir,
+                               speakers_info_file=speakers_info_file,
+                               recordings_info_file=recordings_info_file,
+                               ann_note_tier = ann_note_tier,
+                               labels = labels
+                               )
         logger.info("Successfully generated data")
+
+        if labels is not None:
+            result["label_problems"] = (labels.csv_problems() +
+                                        labels.matching_problems(records))
+            for problem in result["label_problems"]:
+                logger.warning(problem)
 
     if generate_html:
         result["html"], result["backup"] = create_TrACE_html(
@@ -1222,6 +1519,7 @@ def do_processing(audio_dir, elan_dir, output_dir,
     settings = {"audio_dir": audio_dir, "elan_dir": elan_dir,
                 "speakers_info_file": speakers_info_file,
                 "recordings_info_file": recordings_info_file,
+                "labels_file": labels_file,
                 "help_file": help_file, "licence_file": licence_file,
                 "logos_file": logos_file, "title": title, "header": header,
                 "ann_note_tier": ann_note_tier,
