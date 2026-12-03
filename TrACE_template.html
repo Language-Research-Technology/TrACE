@@ -2872,20 +2872,106 @@
     }
 
     /**
+     * Converts any CSS color to its red, green and blue values
+     *
+     * @param {String} color - any valid CSS color
+     * @returns {Number[]} [r, g, b], each from 0 to 255
+     */
+    function colorToRgb(color) {
+        // Let the browser convert the color to rgb()
+        const probe = document.createElement('span');
+        probe.style.color = color;
+        document.body.appendChild(probe);
+        const rgb = getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+        probe.remove();
+        return rgb;
+    }
+
+    /**
      * Picks black or white text, whichever is more legible on a given color
      *
      * @param {String} color - any valid CSS color
      * @returns {String} Text color
      */
     function contrastTextColor(color) {
-        // Let the browser convert the color to rgb()
-        const probe = document.createElement('span');
-        probe.style.color = color;
-        document.body.appendChild(probe);
-        const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
-        probe.remove();
+        const [r, g, b] = colorToRgb(color);
         // Perceived brightness (YIQ formula)
         return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#222' : '#fff';
+    }
+
+    /**
+     * Converts a color to OKLab, a color space in which distances match how
+     * different colors look (https://bottosson.github.io/posts/oklab/)
+     *
+     * @param {String} color - any valid CSS color
+     * @returns {Number[]} [L, a, b]: lightness, green-red and blue-yellow
+     */
+    function colorToOklab(color) {
+        const [r, g, b] = colorToRgb(color).map(c => {
+            // sRGB to linear light
+            c /= 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+    }
+
+    /**
+     * How different two colors look, for telling labels apart: a distance in
+     * OKLab, with differences in lightness counted at a quarter. Labels are
+     * told apart mostly by hue, many of them being small (e.g. the dots in the
+     * recording list), and at full weight greys and browns would come before
+     * clearly different hues like red (see orderByDistinctness())
+     *
+     * @param {Number[]} lab1 - color in OKLab (see colorToOklab())
+     * @param {Number[]} lab2 - color in OKLab
+     * @returns {Number} Distance
+     */
+    function labelColorDistance([l1, a1, b1], [l2, a2, b2]) {
+        return Math.hypot((l1 - l2) / 4, a1 - a2, b1 - b2);
+    }
+
+    /**
+     * Orders a palette so that each color is the one most different from the
+     * colors before it ("farthest first"). Then any number of labels can take
+     * the first colors in the list, and get colors that are well apart: e.g.
+     * with three labels, blue, orange and green rather than blue, orange and
+     * red. Colors already taken (e.g. fixed colors of some labels) count as
+     * coming before the palette, and are left out of it
+     *
+     * @param {String[]} palette - colors to order
+     * @param {String[]} taken - colors already in use
+     * @returns {String[]} The palette colors, in the new order
+     */
+    function orderByDistinctness(palette, taken) {
+        const before = taken.map(colorToOklab);
+        const remaining = palette
+            .map(color => ({color, lab: colorToOklab(color)}))
+            .filter(({lab}) => !before.some(other => labelColorDistance(lab, other) === 0));
+        const ordered = [];
+
+        // Without colors taken, start with the first color of the palette
+        if (before.length === 0 && remaining.length > 0) {
+            const first = remaining.shift();
+            ordered.push(first.color);
+            before.push(first.lab);
+        }
+
+        while (remaining.length > 0) {
+            // The color whose nearest color so far is farthest away
+            const distanceToNearest = remaining.map(({lab}) =>
+                Math.min(...before.map(other => labelColorDistance(lab, other))));
+            const i = distanceToNearest.indexOf(Math.max(...distanceToNearest));
+            const [next] = remaining.splice(i, 1);
+            ordered.push(next.color);
+            before.push(next.lab);
+        }
+
+        return ordered;
     }
 
     /**
@@ -3863,7 +3949,9 @@
     // Thematic annotations colors ----
 
     // Based on Tableau 10, with the yellow replaced by a darker gold, so that
-    // it does not blend with the highlight of the currently playing annotation
+    // it does not blend with the highlight of the currently playing annotation.
+    // The first color is used first; the others are taken in the order of
+    // orderByDistinctness()
     const themePalette = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
                           "#b6992d", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"];
 
@@ -3872,15 +3960,22 @@
     )].sort();
 
     // Colors are assigned over the list of all themes, so that a theme has
-    // the same color in every recording
-    const themeColorMap = Object.fromEntries(allThemes.map((theme, i) => [
-        theme,
-        fixedThemeColors[theme] ??
-            (i < themePalette.length
-                ? themePalette[i]
-                // Beyond the palette, spread hues using the golden angle
-                : `hsl(${(i * 137.5) % 360} 55% 42%)`)
-    ]));
+    // the same color in every recording. Themes without a fixed color take
+    // the palette colors in the order of orderByDistinctness(), so that
+    // they look as different as possible from each other and from the fixed
+    // colors
+    const fixedColorsUsed = allThemes.filter(t => t in fixedThemeColors)
+                                     .map(t => fixedThemeColors[t]);
+    const paletteInOrder = orderByDistinctness(themePalette, fixedColorsUsed);
+    let nextColor = 0;
+    const themeColorMap = Object.fromEntries(allThemes.map(theme => {
+        if (theme in fixedThemeColors) return [theme, fixedThemeColors[theme]];
+        const i = nextColor++;
+        return [theme, i < paletteInOrder.length
+            ? paletteInOrder[i]
+            // Beyond the palette, spread hues using the golden angle
+            : `hsl(${(i * 137.5) % 360} 55% 42%)`];
+    }));
 
     const themeTextColorMap = Object.fromEntries(
         Object.entries(themeColorMap).map(([theme, color]) => [theme, contrastTextColor(color)])
