@@ -364,8 +364,8 @@
         }
 
         .recording-theme-dot {
-            width: 8px;
-            height: 8px;
+            width: 10px;
+            height: 10px;
             border-radius: 50%;
             background: var(--tag-color);
         }
@@ -868,9 +868,12 @@
             box-sizing: border-box;
             width: 14px;
             height: 14px;
-            border: 2px solid var(--tag-color);
+            /* Slightly lighter than the theme color: dark colors look almost
+            black in a swatch this small */
+            --swatch-color: color-mix(in srgb, var(--tag-color) 80%, white);
+            border: 2px solid var(--swatch-color);
             border-radius: 50%;
-            background: var(--tag-color);
+            background: var(--swatch-color);
         }
 
         .theme-chip-count {
@@ -2872,20 +2875,225 @@
     }
 
     /**
-     * Picks black or white text, whichever is more legible on a given color
+     * Converts any CSS color to its red, green and blue values
      *
      * @param {String} color - any valid CSS color
-     * @returns {String} Text color
+     * @returns {Number[]} [r, g, b], each from 0 to 255
      */
-    function contrastTextColor(color) {
-        // Let the browser convert the color to rgb()
+    function colorToRgb(color) {
+        // Hex colors (e.g. the palette) are read directly, as that is faster
+        if (/^#[0-9a-f]{6}$/i.test(color)) {
+            return [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+        }
+        // Otherwise, let the browser convert the color to rgb()
         const probe = document.createElement('span');
         probe.style.color = color;
         document.body.appendChild(probe);
-        const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
+        const rgb = getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map(Number);
         probe.remove();
-        // Perceived brightness (YIQ formula)
-        return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#222' : '#fff';
+        return rgb;
+    }
+
+    /**
+     * How legible text is on a background, as the lightness contrast of the
+     * APCA method (https://github.com/Myndex/apca-w3), which matches how
+     * legible text looks better than the WCAG 2 contrast ratio: e.g. dark
+     * text on mid-grey has a good WCAG ratio, but looks dim
+     *
+     * @param {Number[]} text - [r, g, b] of the text, each from 0 to 255
+     * @param {Number[]} background - [r, g, b] of the background
+     * @returns {Number} Contrast, from 0 to about 106 (for dark text) or 108
+     *     (for light text); 75 or more is good for small text
+     */
+    function textContrast(text, background) {
+        const luminance = rgb => {
+            const [r, g, b] = rgb.map(c => (c / 255) ** 2.4);
+            const y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+            // Very dark colors are lifted a little, as on screens
+            return y > 0.022 ? y : y + (0.022 - y) ** 1.414;
+        };
+        const yText = luminance(text);
+        const yBackground = luminance(background);
+        const contrast = yBackground > yText
+            ? (yBackground ** 0.56 - yText ** 0.57) * 1.14
+            : (yText ** 0.62 - yBackground ** 0.65) * 1.14;
+        return contrast < 0.1 ? 0 : (contrast - 0.027) * 100;
+    }
+
+    /**
+     * Picks the text color of a label (dark or white, whichever is more
+     * legible on its color), and lightens or darkens the label's color just
+     * enough to make the text legible: mid-tone colors (e.g. grey) are not
+     * legible enough with either
+     *
+     * @param {String} color - any valid CSS color
+     * @returns {Object} {background, text}: CSS colors
+     */
+    function legibleLabelColors(color) {
+        // Less than the 75 for small text (see textContrast()), as labels are
+        // bold
+        const MIN_CONTRAST = 70;
+        const rgb = colorToRgb(color);
+        const dark = [34, 34, 34];
+        const white = [255, 255, 255];
+        const text = textContrast(dark, rgb) >= textContrast(white, rgb) ? dark : white;
+        // Mix the color with white (for dark text) or black (for white text),
+        // in steps of 5%, up to half and half
+        const towards = text === dark ? 255 : 0;
+        let background = rgb;
+        for (let step = 1; step <= 10 && textContrast(text, background) < MIN_CONTRAST; step++) {
+            background = rgb.map(c => Math.round(c + (towards - c) * step / 20));
+        }
+        return {background: `rgb(${background.join(' ')})`, text: `rgb(${text.join(' ')})`};
+    }
+
+    /**
+     * Converts red, green and blue values to linear light, the scale on which
+     * colors mix (and color blindness is simulated)
+     *
+     * @param {Number[]} rgb - [r, g, b], each from 0 to 255
+     * @returns {Number[]} [r, g, b], each from 0 to 1
+     */
+    function rgbToLinear(rgb) {
+        return rgb.map(c => {
+            c /= 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+    }
+
+    /**
+     * Converts linear light to OKLab, a color space in which distances match
+     * how different colors look (https://bottosson.github.io/posts/oklab/)
+     *
+     * @param {Number[]} linear - [r, g, b] in linear light (see rgbToLinear())
+     * @returns {Number[]} [L, a, b]: lightness, green-red and blue-yellow
+     */
+    function linearToOklab([r, g, b]) {
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+    }
+
+    /**
+     * Converts a color given in OKLCH (lightness, chroma and hue) to a hex
+     * color, or null if it can't be shown on screen
+     *
+     * @param {Number} L - lightness, from 0 to 1
+     * @param {Number} C - chroma (colorfulness), from 0 to about 0.37
+     * @param {Number} h - hue, in degrees
+     * @returns {String|null} Hex color, e.g. "#4477aa"
+     */
+    function oklchToHex(L, C, h) {
+        const a = C * Math.cos(h * Math.PI / 180);
+        const b = C * Math.sin(h * Math.PI / 180);
+        const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+        const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+        const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+        const linear = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+        if (linear.some(c => c < 0 || c > 1)) return null;
+        return '#' + linear.map(c => {
+            const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+            return Math.round(srgb * 255).toString(16).padStart(2, '0');
+        }).join('');
+    }
+
+    // How colors look with the three kinds of color blindness, as matrices
+    // applied in linear light (Machado, Oliveira and Fernandes 2009, full
+    // severity)
+    const COLOR_BLINDNESS_MATRICES = [
+        [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]], // protanopia
+        [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],  // deuteranopia
+        [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]], // tritanopia
+    ];
+
+    /**
+     * How a color looks with normal vision and with each kind of color
+     * blindness, for comparing colors with labelColorDistance()
+     *
+     * @param {Number[]} rgb - [r, g, b], each from 0 to 255
+     * @returns {Number[][]} Four colors in OKLab: normal vision, protanopia,
+     *     deuteranopia and tritanopia
+     */
+    function colorViews(rgb) {
+        const linear = rgbToLinear(rgb);
+        const simulated = COLOR_BLINDNESS_MATRICES.map(matrix => matrix.map(row =>
+            Math.min(1, Math.max(0, row[0] * linear[0] + row[1] * linear[1] + row[2] * linear[2]))));
+        return [linear, ...simulated].map(linearToOklab);
+    }
+
+    /**
+     * How different two colors look, for telling labels apart: the distance
+     * in OKLab with normal vision, unless the colors look more alike with one
+     * of the kinds of color blindness (which see fewer differences, so their
+     * distances are counted three times over). Simply taking whoever sees the
+     * colors as most alike would favor shades of blue and purple, which
+     * differ with color blindness but look alike with normal vision
+     *
+     * @param {Number[][]} views1 - views of a color (see colorViews())
+     * @param {Number[][]} views2 - views of another color
+     * @returns {Number} Distance
+     */
+    function labelColorDistance(views1, views2) {
+        const distances = views1.map((lab, i) => Math.hypot(
+            lab[0] - views2[i][0], lab[1] - views2[i][1], lab[2] - views2[i][2]));
+        return Math.min(distances[0], 3 * Math.min(...distances.slice(1)));
+    }
+
+    /**
+     * Colors which can be added after the palette runs out: a range of hues,
+     * not too dark or light (so that black or white text is legible on them,
+     * and the dots are visible) and not greyish
+     */
+    const EXTRA_LABEL_COLORS = [];
+    for (const L of [0.5, 0.58, 0.66, 0.74, 0.82]) {
+        for (const C of [0.09, 0.13, 0.17]) {
+            for (let h = 0; h < 360; h += 15) {
+                const hex = oklchToHex(L, C, h);
+                if (hex) EXTRA_LABEL_COLORS.push(hex);
+            }
+        }
+    }
+
+    /**
+     * Picks label colors which look as different as possible from each other
+     * and from the colors already taken (e.g. fixed colors of some labels),
+     * one at a time ("farthest first"): each is the color whose nearest
+     * color so far is farthest away. The palette colors are used first, so
+     * that with three labels, e.g., they get blue, yellow and red rather
+     * than blue, light blue and green. After the palette, colors are
+     * taken from EXTRA_LABEL_COLORS the same way
+     *
+     * @param {Number} count - number of colors needed
+     * @param {String[]} palette - preferred colors
+     * @param {String[]} taken - colors already in use, which are not picked
+     * @returns {String[]} Colors, as many as asked for
+     */
+    function pickLabelColors(count, palette, taken) {
+        const before = taken.map(color => colorViews(colorToRgb(color)));
+        const picked = [];
+        for (const colors of [palette, EXTRA_LABEL_COLORS]) {
+            if (picked.length >= count) break;
+            const remaining = colors
+                .map(color => ({color, views: colorViews(colorToRgb(color))}))
+                .filter(({views}) => !before.some(other => labelColorDistance(views, other) === 0));
+
+            // With no colors before, all distances are Infinity, and the
+            // first color of the palette is picked
+            while (remaining.length > 0 && picked.length < count) {
+                const distanceToNearest = remaining.map(({views}) =>
+                    Math.min(...before.map(other => labelColorDistance(views, other))));
+                const i = distanceToNearest.indexOf(Math.max(...distanceToNearest));
+                const [next] = remaining.splice(i, 1);
+                picked.push(next.color);
+                before.push(next.views);
+            }
+        }
+        return picked;
     }
 
     /**
@@ -2900,8 +3108,8 @@
         label.textContent = theme;
         label.title = theme;
         label.dataset.theme = theme;
-        label.style.setProperty('--tag-color', themeColorMap[theme]);
-        label.style.setProperty('--tag-text-color', themeTextColorMap[theme]);
+        label.style.setProperty('--tag-color', themeLabelColorMap[theme].background);
+        label.style.setProperty('--tag-text-color', themeLabelColorMap[theme].text);
         return label;
     }
 
@@ -3862,28 +4070,38 @@
 
     // Thematic annotations colors ----
 
-    // Based on Tableau 10, with the yellow replaced by a darker gold, so that
-    // it does not blend with the highlight of the currently playing annotation
-    const themePalette = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
-                          "#b6992d", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"];
+    // Paul Tol's "bright" palette (https://personal.sron.nl/~pault/), which
+    // stays distinct with color blindness, in the order in which
+    // pickLabelColors() would use it. Possible alternatives:
+    // - Okabe-Ito, without black: "#56B4E9", "#D55E00", "#F0E442", "#0072B2",
+    //   "#CC79A7", "#009E73", "#E69F00"
+    // - Paul Tol's "muted", with more saturated colors: "#4a0bad", "#d8b937",
+    //   "#64d5f8", "#0d6e03", "#e35673", "#b20d5c", "#03a48c", "#b343bc",
+    //   "#7e8e05"
+    const themePalette = ["#4477AA", "#CCBB44", "#EE6677", "#66CCEE", "#AA3377",
+                          "#BBBBBB", "#228833"];
 
     const allThemes = [...new Set(
         transcripts.flatMap(t => t.annotations.flatMap(getThemes))
     )].sort();
 
     // Colors are assigned over the list of all themes, so that a theme has
-    // the same color in every recording
-    const themeColorMap = Object.fromEntries(allThemes.map((theme, i) => [
-        theme,
-        fixedThemeColors[theme] ??
-            (i < themePalette.length
-                ? themePalette[i]
-                // Beyond the palette, spread hues using the golden angle
-                : `hsl(${(i * 137.5) % 360} 55% 42%)`)
-    ]));
+    // the same color in every recording. Themes without a fixed color get
+    // colors from pickLabelColors(), so that they look as different as
+    // possible from each other and from the fixed colors
+    const fixedColorsUsed = allThemes.filter(t => t in fixedThemeColors)
+                                     .map(t => fixedThemeColors[t]);
+    const pickedColors = pickLabelColors(allThemes.length - fixedColorsUsed.length,
+                                         themePalette, fixedColorsUsed);
+    let nextColor = 0;
+    const themeColorMap = Object.fromEntries(allThemes.map(theme =>
+        [theme, theme in fixedThemeColors ? fixedThemeColors[theme] : pickedColors[nextColor++]]
+    ));
 
-    const themeTextColorMap = Object.fromEntries(
-        Object.entries(themeColorMap).map(([theme, color]) => [theme, contrastTextColor(color)])
+    // Colors of the labels next to the annotations, adjusted so that their
+    // text is legible
+    const themeLabelColorMap = Object.fromEntries(
+        Object.entries(themeColorMap).map(([theme, color]) => [theme, legibleLabelColors(color)])
     );
 
     // Number of sections of each theme in each recording, by recording name
